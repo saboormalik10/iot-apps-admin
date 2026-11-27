@@ -7,8 +7,20 @@ import { ChartFrame } from '@/components/charts/chart-frame';
 import { COMPASS, WindRose } from '@/components/charts/wind-rose';
 
 /** The rose for the selected station and range — see components/charts/wind-rose.tsx. */
-export function WindRoseCard({ locationId, days, minuteKey }: { locationId: LocationId; days: number; minuteKey: number }) {
-  const [data, setData] = useState<{ bins: WindRoseBin[]; calmPct: number; samples: number } | null>(null);
+export function WindRoseCard({
+  locationId,
+  days,
+  minuteKey,
+}: {
+  locationId: LocationId;
+  days: number;
+  minuteKey: number;
+}) {
+  const [data, setData] = useState<{
+    bins: WindRoseBin[];
+    calmPct: number;
+    samples: number;
+  } | null>(null);
 
   useEffect(() => {
     windRose(locationId, days).then(setData);
@@ -35,7 +47,12 @@ export function WindRoseCard({ locationId, days, minuteKey }: { locationId: Loca
       }
     >
       {data ? (
-        <WindRose bins={data.bins} bandLabels={ROSE_BANDS.map((b) => b.label)} unit="km/h" calmPct={data.calmPct} />
+        <WindRose
+          bins={data.bins}
+          bandLabels={ROSE_BANDS.map((b) => b.label)}
+          unit="km/h"
+          calmPct={data.calmPct}
+        />
       ) : (
         <div className="mx-auto aspect-square w-full max-w-[300px] animate-pulse rounded-full bg-muted/60" />
       )}

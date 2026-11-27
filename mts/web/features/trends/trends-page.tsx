@@ -133,6 +133,30 @@ export function TrendsPage() {
           variant="outline"
           size="sm"
           onClick={() => {
+            if (view === 'compare') {
+              /* By parameter: one column per station, as the chart draws them. */
+              const spec = COMPARABLE.find((c) => c.id === compareParam)!;
+              const cols: Record<string, { t: number; v: number | null }[]> = {};
+              for (const s of STATIONS) {
+                for (const x of s.sensors.filter((y) => y.parameter === compareParam)) {
+                  const where = x.sensorId.includes('-UP-')
+                    ? ' up'
+                    : x.sensorId.includes('-DN-')
+                      ? ' down'
+                      : '';
+                  cols[`${s.name}${where} (${spec.unit})`] = buildSeries(
+                    compareParam,
+                    s.id,
+                    from,
+                    now,
+                    count,
+                    x.sensorId,
+                  );
+                }
+              }
+              exportAll(spec.label, cols);
+              return;
+            }
             /* Only what this station measures — a column of numbers for a sensor
                that is not fitted would be invented data in a file that leaves the
                screen. Named with units, tunnels split. */
@@ -162,16 +186,17 @@ export function TrendsPage() {
       </div>
 
       <div className="flex flex-wrap items-center gap-2 rounded-lg border bg-card p-3">
-        {/* Figure 7 is one station; comparing locations is an extra. */}
+        {/* Figure 7 is one station; by parameter puts every station on one chart
+            (client, 27 Nov 2026). */}
         <div
-          className={cn('inline-flex overflow-hidden rounded-md border', !SHOW_EXTRAS && 'hidden')}
+          className="inline-flex overflow-hidden rounded-md border"
           role="group"
           aria-label="View"
         >
           {(
             [
-              ['station', 'One station'],
-              ['compare', 'Compare locations'],
+              ['station', 'By station'],
+              ['compare', 'By parameter'],
             ] as const
           ).map(([id, label]) => (
             <button
@@ -204,7 +229,7 @@ export function TrendsPage() {
             </select>
           </Field>
         ) : (
-          <Field label="Measurement">
+          <Field label="Parameter">
             <select
               value={compareParam}
               onChange={(e) => setCompareParam(e.target.value as ParameterId)}

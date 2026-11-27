@@ -1,6 +1,6 @@
 /**
- * The navigation, in the order the client's mockups show it:
- * Map · Trends · Flood · Station · History · Alerts · Admin, with Health added.
+ * The navigation: Map · Station · Trends · Flood · History · Alerts · Admin
+ * (Station moved before Trends — client, 27 Nov 2026), with Health added.
  */
 import { SHOW_EXTRAS } from '@/lib/extras';
 
@@ -13,9 +13,9 @@ export interface NavItem {
 
 export const NAV_ITEMS: NavItem[] = [
   { href: '/', label: 'Map' },
+  { href: '/stations', label: 'Station', stations: true },
   { href: '/trends', label: 'Trends' },
   { href: '/flood', label: 'Flood' },
-  { href: '/stations', label: 'Station', stations: true },
   { href: '/history', label: 'History' },
   { href: '/alerts', label: 'Alerts' },
   ...(SHOW_EXTRAS ? [{ href: '/health', label: 'Health' }] : []),

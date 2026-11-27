@@ -68,13 +68,14 @@ The proposal promises 30 features in scope, and MTS has asked for 7 more (9 Nov 
 | 28 | Responsive portal: phone, tablet, laptop; pump screen on a phone | §8.1, Fig 9, Fig 13 | Prototype, System | RSP-01 to 04 |
 | 29 | Availability, 48 h maintenance notice, cloud hosting with backups | §8.1, §9 | System | NFR-02 to 04 |
 | 30 | Permanent data retention | §8.3 | System | NFR-05 |
-| 31 | Station menu: a list of every station to go straight to | MTS request | Prototype, System | MAP-09 |
+| 31 | Station menu, second in the top menu after Map: a list of every station to go straight to | MTS request | Prototype, System | MAP-09 |
 | 32 | Map backgrounds: plain schematic, street map or satellite (Mapbox) | MTS request | Prototype, System | MAP-10, 11 |
 | 33 | Station quick view over the map | MTS request | Prototype, System | MAP-12 |
 | 34 | Map legend and station cards that minimise and expand | MTS request | Prototype, System | MAP-13 |
 | 35 | Battery and signal shown on demand, not by default | MTS request | Prototype, System | MAP-14 |
 | 36 | Station health: last connected time; "no data" after 15 minutes | MTS request | Prototype, System | STN-04, 05 |
 | 37 | Recipient groups: add, edit members and channels, remove | §7.3, MTS request | Prototype, System | RCP-01 to 04 |
+| 38 | Trends by parameter: one chart with a line for each station | MTS request | Prototype, System | TRD-05 |
 
 **Proven at site acceptance, not in this plan:** sensor accuracy and ranges (§5.1–5.4), the manual staff gauge (§5.2), mast, enclosure and KE+200 clearance (§5.5, §5.7), solar autonomy (§8.6), EMC (§8.5), calibration certificates (§11.1).
 
@@ -98,7 +99,7 @@ The proposal promises 30 features in scope, and MTS has asked for 7 more (9 Nov 
 | MAP-06 | Missing values | Check a station without a sensor | Shows "–", never 0 | Prototype, System | |
 | MAP-07 | Header | Read the top bar | Sydney time with AEST/AEDT, active-alert count, stations online | Prototype, System | |
 | MAP-08 | Alert banner | Raise an alert | The banner under the header shows the alert's instruction; **Open** goes to it | Prototype, System | |
-| MAP-09 | Station menu | Open **Station** in the top menu; pick Canterbury. On a phone, open the menu | All seven stations listed; it opens Canterbury; the current station is highlighted; the phone menu lists them too | Prototype, System | |
+| MAP-09 | Station menu | Open **Station** in the top menu; pick Canterbury. On a phone, open the menu | The top menu reads Map, Station, Trends, Flood, History, Alerts, Admin; all seven stations listed; it opens Canterbury; the current station is highlighted; the phone menu lists them too | Prototype, System | |
 | MAP-10 | Map backgrounds | Choose **Plain**, **Map**, then **Satellite**; reload | Schematic, street map and satellite each show all seven stations; the choice is remembered | Prototype, System | |
 | MAP-11 | Pins on the map | On Map, hover a pin, then click it | Pins carry the station number in its status colour; hover shows the live readings; click opens the quick view | Prototype, System | |
 | MAP-12 | Station quick view | Click a station on any map view; select **Open station page**; Ctrl-click a station | A panel over the map: readings, pumps, last connected, latest alerts; the button opens the station; Ctrl-click opens it in a new tab | Prototype, System | |
@@ -113,6 +114,7 @@ The proposal promises 30 features in scope, and MTS has asked for 7 more (9 Nov 
 | TRD-02 | Thresholds drawn | Read each chart | Alert thresholds dashed and labelled (75 km/h, 25 mm/hr, 38 °C) *(pending)*; rainfall bars over the threshold in red | Prototype, System | |
 | TRD-03 | Station, range and interval | Change each control | Charts redraw for the new station, period and averaging interval | Prototype, System | |
 | TRD-04 | Export | Select **Export CSV** | A CSV of the plotted data, with units | Prototype, System | |
+| TRD-05 | By parameter | Select **By parameter**, pick Water level, then Air temperature; hover the chart; select **Export CSV** | One chart with a line for each station that measures it (water level: 7, Lady Game Drive down tunnel dashed; temperature: 3), threshold drawn; a station keeps its colour across parameters; hovering shows every station's value at that time; the CSV has one column per station | Prototype, System | |
 
 ### Flood event (FLD)
 
@@ -297,7 +299,7 @@ Availability over time (not inoperable more than 12 h in any 6 months, ≤ 24 h 
 
 ## Sign-off
 
-The plan has 113 tests across 16 areas. A release is accepted when every test has run and no Critical or Major defect is open.
+The plan has 114 tests across 16 areas. A release is accepted when every test has run and no Critical or Major defect is open.
 
 ### Before testing starts
 

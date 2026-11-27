@@ -285,7 +285,12 @@ export function SeriesChart({
     const near = (from: number, to: number) =>
       series.some((s) => {
         const pts = s.points.slice(Math.floor(s.points.length * from), Math.ceil(s.points.length * to));
-        return pts.some((p) => p.v !== null && Math.abs(p.v - value) / top < 0.07);
+        // A bar covers everything from zero up, so any bar reaching the line hides the plate.
+        return pts.some(
+          (p) =>
+            p.v !== null &&
+            (s.kind === 'bar' ? p.v >= value - 0.07 * top : Math.abs(p.v - value) / top < 0.07),
+        );
       });
     return near(0.8, 1) && !near(0, 0.25) ? 'left' : 'right';
   };
