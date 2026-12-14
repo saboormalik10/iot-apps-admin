@@ -76,6 +76,8 @@ The proposal promises 30 features in scope, and MTS has asked for 7 more (9 Nov 
 | 36 | Station health: last connected time; "no data" after 15 minutes | MTS request | Prototype, System | STN-04, 05 |
 | 37 | Recipient groups: add, edit members and channels, remove | §7.3, MTS request | Prototype, System | RCP-01 to 04 |
 | 38 | Trends by parameter: one chart with a line for each station | MTS request | Prototype, System | TRD-05 |
+| 39 | Station set-up: add a station, edit its details, add and change its sensors, including two of the same type | MTS request | Prototype, System | SET-01 to 06 |
+| 40 | Sensor types: define, edit and remove the types a station's sensors are picked from | MTS request | Prototype, System | SET-07, 08 |
 
 **Proven at site acceptance, not in this plan:** sensor accuracy and ranges (§5.1–5.4), the manual staff gauge (§5.2), mast, enclosure and KE+200 clearance (§5.5, §5.7), solar autonomy (§8.6), EMC (§8.5), calibration certificates (§11.1).
 
@@ -239,6 +241,19 @@ The 3-day rainfall rule also has six detailed scenarios with test data (R3D-01 t
 | RCP-03 | Remove a group in use | Remove a group that alert rules send to | Warned which rules use it before removal; after it, those rules no longer send to it | Prototype, System | |
 | RCP-04 | Rules use the groups | Open a rule's **Recipients & channels** | Shows the current groups, including new and renamed ones | Prototype, System | |
 
+### Stations and sensor types (SET)
+
+| ID | Test | Steps | Expected result | Where | Result |
+| --- | --- | --- | --- | --- | --- |
+| SET-01 | Open a station to edit | **Admin → Stations**; select a station's name, then **Edit**, then **View live** | Name and Edit open its edit page; View live opens the station page | Prototype, System | |
+| SET-02 | Edit details | Change the name, chainage, track and GPS; save. Try an empty name, another station's name and half a GPS position | Saved, recorded in the audit trail, and the new name shows in the menu, on the map, station page and alerts; the wrong entries are refused | Prototype, System | |
+| SET-03 | Add a sensor | On the edit page, **Add sensor**; pick a type, enter a serial number | Listed as Commissioning with no reading shown; after **Put in service** its reading shows on the station page and map | Prototype, System | |
+| SET-04 | Two of the same sensor | Add a second rain gauge to Marrickville; put it in service | Suggested as "Rain gauge 2"; a name already used at the station is refused; the station page shows both gauges' readings and a chart with both; the map card, quick view and status table show both | Prototype, System | |
+| SET-05 | Edit, replace, decommission | Rename a sensor; replace one with a new serial number; decommission one with a reason | New name shown; the replacement goes back to Commissioning; the decommissioned sensor's reading is gone but it stays listed for its history | Prototype, System | |
+| SET-06 | Add a station | **Add station**; enter the details; choose Rain gauge twice and enter serial numbers; finish | The station is listed as Commissioning with both gauges | Prototype, System | |
+| SET-07 | Define a sensor type | **Admin → Sensor types → Add sensor type**; name, what it measures, make and model | Listed as "Not used yet" and offered when adding a sensor to a station; a name already used is refused | Prototype, System | |
+| SET-08 | Edit and remove a type | Rename a type in use; try to remove it; remove one not in use | The new type name shows on its sensors; a type in use cannot be removed; the unused one is removed | Prototype, System | |
+
 ## Test cases — system health, data and fallback
 
 ### System health and power (HLT)
@@ -299,7 +314,7 @@ Availability over time (not inoperable more than 12 h in any 6 months, ≤ 24 h 
 
 ## Sign-off
 
-The plan has 114 tests across 16 areas. A release is accepted when every test has run and no Critical or Major defect is open.
+The plan has 122 tests across 17 areas. A release is accepted when every test has run and no Critical or Major defect is open.
 
 ### Before testing starts
 

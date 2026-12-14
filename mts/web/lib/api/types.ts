@@ -87,6 +87,8 @@ export interface SensorFit {
   sensorId: string;
   model: string;
   unit: Unit;
+  /** What it is called now (Admin → Stations → Edit). Set on a live station. */
+  name?: string;
 }
 
 export interface StationLocation {
@@ -121,6 +123,8 @@ export interface PumpStationRef {
 export interface LiveReading {
   parameter: ParameterId;
   sensorId: string;
+  /** The sensor's name — what tells two of the same sensor apart. */
+  name: string;
   value: number | null;
   unit: Unit;
   status: ReadingStatus;
@@ -307,9 +311,15 @@ export type InstrumentKind = 'rain' | 'level' | 'float' | 'gmx' | 'wind';
 export interface Instrument {
   /** The sensor ID, as the history and alerts quote it: `MKV-RIMCO-01`. */
   sensorId: string;
+  /** What people call it: "Rain gauge", "Rain gauge 2". Unique within its station. */
+  name: string;
   locationId: LocationId;
   locationName: string;
   loggerId: string;
+  /** Which sensor type it is (Admin → Sensor types), and that type's name. */
+  typeId: string;
+  typeName: string;
+  /** What it measures — from its type. */
   kind: InstrumentKind;
   model: string;
   terminal: string;
@@ -327,11 +337,31 @@ export interface Instrument {
   note?: string;
 }
 
+/** A type of sensor the Administrator defines, then adds to stations from (client, 14 Dec 2026). */
+export interface SensorType {
+  id: string;
+  /** "Rain gauge", "Wind sensor". */
+  name: string;
+  /** What it measures. */
+  kind: InstrumentKind;
+  model: string;
+  /** Used in suggested sensor IDs: `RIMCO` → `MKV-RIMCO-01`. */
+  code: string;
+  mounting: string;
+  /** Filled in by the API: the sensors of this type in use, and where. */
+  sensorCount?: number;
+  stations?: { id: string; name: string }[];
+}
+
+export type SensorTypeInput = Pick<SensorType, 'name' | 'kind' | 'model' | 'code'> & { id?: string };
+
 /** The tipping-bucket sizes a rain gauge can have. */
 export const BUCKET_SIZES = [0.1, 0.2, 0.5, 1.0] as const;
 export type BucketMm = (typeof BUCKET_SIZES)[number];
 
-export type InstrumentInput = Pick<Instrument, 'sensorId' | 'locationId' | 'loggerId' | 'kind' | 'serial' | 'mounting' | 'certificate' | 'bucketMm'> & {
+export type InstrumentInput = Pick<Instrument, 'sensorId' | 'locationId' | 'loggerId' | 'typeId' | 'serial' | 'mounting' | 'certificate' | 'bucketMm'> & {
+  /** Left out, it takes its type's name ("Rain gauge"). */
+  name?: string;
   calibrationDueAt?: number;
   note?: string;
 };
@@ -498,6 +528,9 @@ export interface StationInput {
   track: TrackDirection;
   measures: StationMeasure[];
 }
+
+/** What can be changed on a station's edit page (client, 14 Dec 2026). */
+export type StationPatch = Pick<StationInput, 'name' | 'chainage' | 'gps' | 'loggerId' | 'track'>;
 
 export interface Role {
   id: RoleId;

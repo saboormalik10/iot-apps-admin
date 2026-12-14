@@ -4,7 +4,7 @@ import { SHOW_EXTRAS } from '@/lib/extras';
 import { useEffect, useRef, useState } from 'react';
 import { Download, Play } from 'lucide-react';
 import type { HistoryRow, LocationId, ParameterId, QueryInterval } from '@/lib/api/types';
-import { PARAMETER_LABELS, runHistoryQuery } from '@/lib/api/endpoints';
+import { PARAMETER_LABELS, runHistoryQuery, stationName } from '@/lib/api/endpoints';
 import { EmptyState, LoadingState, TableSkeleton } from '@/components/screen-states';
 import { StatusPill, readingTone } from '@/components/status/status-pill';
 import { Button } from '@/components/ui/button';
@@ -206,7 +206,7 @@ export function HistoryPage() {
                     setRows(null);
                   }}
                 >
-                  {s.name}
+                  {stationName(s.id)}
                 </Chip>
               ))}
             </div>

@@ -3,7 +3,6 @@ import type {
   ChargeController,
   Instrument,
   InstrumentInput,
-  InstrumentKind,
   Annotation,
   AvailabilityBudget,
   CalibrationItem,
@@ -44,6 +43,7 @@ import { TALLY_STEP, rainGrid, tallyAt } from './generate/tallies';
 import { PARAMETER_LABELS, allEvents, recordAudit, statusFor } from './api';
 import { DEMO_USER } from './seed/people';
 import { ALERT_RULES } from './seed/rules';
+import { INSTRUMENT_CATALOG, kindOf, seededSensorName } from './seed/sensor-types';
 import { STATIONS, STATIONS_BY_ID } from './seed/stations';
 import { THRESHOLDS } from './seed/thresholds';
 import {
@@ -1404,57 +1404,6 @@ export async function pipelineStats(): Promise<PipelineStats> {
 
 // ── sensor register (Admin → Sensors) ────────────────────────────────────────
 
-/** What each kind of instrument is, where it is wired and how it is mounted (§4.3, §5). */
-export const INSTRUMENT_CATALOG: Record<
-  InstrumentKind,
-  { label: string; model: string; parameter: ParameterId; code: string; mounting: string }
-> = {
-  rain: {
-    label: 'Rain gauge',
-    model: 'RIMCO 7499 tipping bucket',
-    parameter: 'rainfall',
-    code: 'RIMCO',
-    mounting: 'Mast, 1.5–2 m, clear of splash',
-  },
-  level: {
-    label: 'Radar water level',
-    model: 'YGRD-65-D radar (mm above datum)',
-    parameter: 'water_level',
-    code: 'YGRD',
-    mounting: '2.5 m aluminium mast over the channel',
-  },
-  float: {
-    label: 'Float switch',
-    model: 'RS PRO RSF80 high-level backup',
-    parameter: 'float_switch',
-    code: 'RSF80',
-    mounting: 'Through-wall, beside the radar',
-  },
-  gmx: {
-    label: 'Temperature / RH / pressure',
-    model: 'Gill GMX300',
-    parameter: 'temperature',
-    code: 'GMX',
-    mounting: '1.5–2 m above rail, shaded',
-  },
-  wind: {
-    label: 'Anemometer',
-    model: 'Gill WindSonic 75 (10 m)',
-    parameter: 'wind_mean',
-    code: 'WS',
-    mounting: '10 m on the VM5F mast',
-  },
-};
-
-function kindOf(p: ParameterId): InstrumentKind | undefined {
-  if (p === 'rainfall') return 'rain';
-  if (p === 'water_level') return 'level';
-  if (p === 'float_switch') return 'float';
-  if (p === 'temperature' || p === 'humidity' || p === 'pressure') return 'gmx';
-  if (p === 'wind_mean' || p === 'wind_gust' || p === 'wind_dir') return 'wind';
-  return undefined;
-}
-
 /**
  * Every instrument on the line, one row per physical device — the GMX300 that
  * reports three parameters is one instrument. Seeded from the station list,
@@ -1476,9 +1425,12 @@ export function instrumentsNow(): Instrument[] {
       const c = calibrationFor(s.sensorId, INSTRUMENT_CATALOG[kind].parameter, t);
       out.push({
         sensorId: s.sensorId,
+        name: seededSensorName(kind, s.sensorId),
         locationId: station.id,
         locationName: station.name,
         loggerId: logger.id,
+        typeId: kind,
+        typeName: INSTRUMENT_CATALOG[kind].label,
         kind,
         model: s.model,
         terminal: TERMINAL_FOR[INSTRUMENT_CATALOG[kind].parameter]?.terminal ?? '—',
@@ -1494,8 +1446,13 @@ export function instrumentsNow(): Instrument[] {
       });
     }
   }
+  const types = new Map(store.sensorTypes.map((x) => [x.id, x]));
   return [...out, ...store.addedInstruments].map((i) => ({
     ...i,
+    locationName: stationName(i.locationId),
+    // Renaming a type, or correcting its model, shows on every sensor of that type.
+    typeName: types.get(i.typeId)?.name ?? i.typeName,
+    model: types.get(i.typeId)?.model ?? i.model,
     ...(store.instrumentEdits.get(i.sensorId) ?? {}),
   }));
 }
@@ -1505,17 +1462,26 @@ export async function listInstruments(): Promise<Instrument[]> {
 }
 
 export async function addInstrument(input: InstrumentInput): Promise<void> {
-  // A station added in this session (Admin → Stations → Add station) is not in the seed.
-  const station =
-    STATIONS_BY_ID[input.locationId] ??
-    getStore().addedStations.find((s) => s.id === input.locationId);
-  const kind = INSTRUMENT_CATALOG[input.kind];
+  const where = stationName(input.locationId);
+  const type = getStore().sensorTypes.find((x) => x.id === input.typeId);
+  if (!type) throw new Error(`Unknown sensor type ${input.typeId}`);
+  const name = input.name?.trim() || type.name;
+  /* A station may have two of the same instrument (client, 14 Dec 2026). The §4.3
+     schedule gives each kind one terminal, so the second one's is settled on site. */
+  const second = instrumentsNow().some(
+    (i) => i.loggerId === input.loggerId && i.kind === type.kind && i.status !== 'decommissioned',
+  );
   mutate((s) =>
     s.addedInstruments.push({
       ...input,
-      locationName: station?.name ?? input.locationId,
-      model: kind.model,
-      terminal: TERMINAL_FOR[kind.parameter]?.terminal ?? '—',
+      name,
+      locationName: where,
+      typeName: type.name,
+      kind: type.kind,
+      model: type.model,
+      terminal: second
+        ? 'to be assigned'
+        : (TERMINAL_FOR[INSTRUMENT_CATALOG[type.kind].parameter]?.terminal ?? '—'),
       installedAt: now(),
       status: 'commissioning',
       added: true,
@@ -1523,7 +1489,7 @@ export async function addInstrument(input: InstrumentInput): Promise<void> {
   );
   recordAudit(
     'Sensor added',
-    `${input.sensorId} — ${kind.label} at ${station?.name ?? input.locationId} (${input.loggerId}), serial ${input.serial}. Commissioning.`,
+    `${input.sensorId} — ${name} at ${where} (${input.loggerId}), serial ${input.serial}. Commissioning.`,
     'maintenance',
   );
   return settle(undefined, 220);

@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { Check } from 'lucide-react';
+import { Check, Plus, X } from 'lucide-react';
 import type {
   AlertRule,
   BucketMm,
@@ -10,15 +10,16 @@ import type {
   LocationId,
   Organization,
   ParameterId,
+  SensorType,
   StationMeasure,
   TrackDirection,
 } from '@/lib/api/types';
 import {
-  INSTRUMENT_CATALOG,
   addInstrument,
   addStation,
   listInstruments,
   listRules,
+  listSensorTypes,
   saveRule,
 } from '@/lib/api/endpoints';
 import { RightNotice } from '@/components/admin/right-notice';
@@ -50,7 +51,6 @@ import { cn } from '@/lib/utils';
  */
 
 const STEPS = ['Station', 'Sensors', 'Alerts', 'Review'] as const;
-const KINDS: InstrumentKind[] = ['rain', 'level', 'float', 'gmx', 'wind'];
 const BUCKETS: BucketMm[] = [0.1, 0.2, 0.5, 1.0];
 
 /** Which instrument a rule reads from. */
@@ -76,7 +76,9 @@ const MEASURE_OF_KIND: Record<InstrumentKind, StationMeasure> = {
 };
 
 interface SensorDraft {
-  on: boolean;
+  key: number;
+  typeId: string;
+  name: string;
   sensorId: string;
   serial: string;
   bucketMm: BucketMm;
@@ -101,12 +103,8 @@ export function AddStationWizard({ orgs, onClose }: { orgs: Organization[]; onCl
 
   // 2. Sensors
   const [existing, setExisting] = useState<Instrument[]>([]);
-  const [sensors, setSensors] = useState<Record<InstrumentKind, SensorDraft>>(
-    () =>
-      Object.fromEntries(
-        KINDS.map((k) => [k, { on: false, sensorId: '', serial: '', bucketMm: 0.2 as BucketMm }]),
-      ) as Record<InstrumentKind, SensorDraft>,
-  );
+  const [types, setTypes] = useState<SensorType[]>([]);
+  const [sensors, setSensors] = useState<SensorDraft[]>([]);
   const [pumps, setPumps] = useState(false);
   const mayAddSensors = can('addSensors', orgId);
 
@@ -117,19 +115,32 @@ export function AddStationWizard({ orgs, onClose }: { orgs: Organization[]; onCl
   useEffect(() => {
     listInstruments().then(setExisting);
     listRules().then(setRules);
+    listSensorTypes().then(setTypes);
   }, []);
 
   const prefix = loggerId.trim() ? loggerId.trim().replace(/-\d+$/, '') + '-' : 'NEW-';
-  const suggest = (k: InstrumentKind) => `${prefix}${INSTRUMENT_CATALOG[k].code}-01`;
-  const chosen = KINDS.filter((k) => sensors[k].on);
-  const sensorIdOf = (k: InstrumentKind) => sensors[k].sensorId.trim() || suggest(k);
+  /* What each chosen sensor will be saved as. Two of the same type are told apart by
+     a number — "Rain gauge 2", HLP-RIMCO-02 — unless they are named by hand. */
+  const chosen = sensors.map((d, at) => {
+    const type = types.find((t) => t.id === d.typeId)!;
+    const nth = sensors.slice(0, at + 1).filter((x) => x.typeId === d.typeId).length;
+    return {
+      ...d,
+      type,
+      suggestedName: nth === 1 ? type.name : `${type.name} ${nth}`,
+      suggestedId: `${prefix}${type.code}-${String(nth).padStart(2, '0')}`,
+    };
+  });
+  const nameOf = (d: (typeof chosen)[number]) => d.name.trim() || d.suggestedName;
+  const sensorIdOf = (d: (typeof chosen)[number]) => d.sensorId.trim() || d.suggestedId;
+  const kinds = [...new Set(chosen.map((d) => d.type.kind))];
   const applicable = useMemo(
     () =>
       rules.filter(
-        (r) => r.enabled && chosen.includes(KIND_OF_PARAMETER[r.parameter] as InstrumentKind),
+        (r) => r.enabled && kinds.includes(KIND_OF_PARAMETER[r.parameter] as InstrumentKind),
       ),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [rules, chosen.join()],
+    [rules, kinds.join()],
   );
   const applies = (r: AlertRule) => ruleOn[r.id] ?? true;
 
@@ -150,11 +161,17 @@ export function AddStationWizard({ orgs, onClose }: { orgs: Organization[]; onCl
         ? 'Latitude −90 to 90, longitude −180 to 180 — or leave both blank.'
         : undefined,
   };
-  const sensorErrors: Partial<Record<InstrumentKind, string>> = {};
-  for (const k of chosen) {
-    if (!sensors[k].serial.trim()) sensorErrors[k] = 'Enter the serial number from the instrument.';
-    else if (existing.some((i) => i.sensorId === sensorIdOf(k)))
-      sensorErrors[k] = 'That sensor ID is already in the register.';
+  const sensorErrors: Record<number, string> = {};
+  for (const d of chosen) {
+    const others = chosen.filter((x) => x.key !== d.key);
+    if (others.some((x) => nameOf(x).toLowerCase() === nameOf(d).toLowerCase()))
+      sensorErrors[d.key] = 'Two sensors have this name. Give each its own.';
+    else if (!d.serial.trim()) sensorErrors[d.key] = 'Enter the serial number from the instrument.';
+    else if (
+      existing.some((i) => i.sensorId === sensorIdOf(d)) ||
+      others.some((x) => sensorIdOf(x) === sensorIdOf(d))
+    )
+      sensorErrors[d.key] = 'That sensor ID is already used.';
   }
   const stepInvalid =
     step === 0
@@ -174,7 +191,7 @@ export function AddStationWizard({ orgs, onClose }: { orgs: Organization[]; onCl
     setSaving(true);
     const measures = [
       ...new Set([
-        ...chosen.map((k) => MEASURE_OF_KIND[k]),
+        ...kinds.map((k) => MEASURE_OF_KIND[k]),
         ...(pumps ? (['pump'] as StationMeasure[]) : []),
       ]),
     ];
@@ -189,15 +206,16 @@ export function AddStationWizard({ orgs, onClose }: { orgs: Organization[]; onCl
     });
     // The sensors and the rule changes do not depend on each other; save them together.
     await Promise.all([
-      ...chosen.map((k) =>
+      ...chosen.map((d) =>
         addInstrument({
-          sensorId: sensorIdOf(k),
+          sensorId: sensorIdOf(d),
+          name: nameOf(d),
           locationId: id as LocationId,
           loggerId: loggerId.trim(),
-          kind: k,
-          serial: sensors[k].serial.trim(),
-          bucketMm: k === 'rain' ? sensors[k].bucketMm : undefined,
-          mounting: INSTRUMENT_CATALOG[k].mounting,
+          typeId: d.typeId,
+          serial: d.serial.trim(),
+          bucketMm: d.type.kind === 'rain' ? d.bucketMm : undefined,
+          mounting: d.type.mounting,
         }),
       ),
       ...applicable
@@ -215,8 +233,8 @@ export function AddStationWizard({ orgs, onClose }: { orgs: Organization[]; onCl
   const err = (e?: string) =>
     touched && e ? <span className="mt-1 block text-xs text-sev-alert-strong">{e}</span> : null;
   const label = 'mb-1 block text-xs text-muted-foreground';
-  const set = (k: InstrumentKind, patch: Partial<SensorDraft>) =>
-    setSensors((s) => ({ ...s, [k]: { ...s[k], ...patch } }));
+  const set = (key: number, patch: Partial<SensorDraft>) =>
+    setSensors((s) => s.map((d) => (d.key === key ? { ...d, ...patch } : d)));
 
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
@@ -348,74 +366,103 @@ export function AddStationWizard({ orgs, onClose }: { orgs: Organization[]; onCl
         {step === 1 ? (
           <div className="space-y-2">
             <p className="text-sm text-muted-foreground">
-              Tick what is fitted at {name.trim() || 'the station'}. Each sensor is wired to{' '}
-              {loggerId.trim() || 'the logger'}.
+              Choose what is fitted at {name.trim() || 'the station'}. Choose a type twice if there
+              are two. Each sensor is wired to {loggerId.trim() || 'the logger'}.
             </p>
             {!mayAddSensors ? <RightNotice right="addSensors" /> : null}
-            {KINDS.map((k) => {
-              const d = sensors[k];
-              const c = INSTRUMENT_CATALOG[k];
-              return (
-                <div
-                  key={k}
-                  className={cn('rounded-md border p-3', d.on && 'border-primary/50 bg-primary/5')}
+            <div className="flex flex-wrap gap-1.5">
+              {types.map((t) => (
+                <Button
+                  key={t.id}
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={!mayAddSensors}
+                  onClick={() =>
+                    setSensors((s) => [
+                      ...s,
+                      {
+                        key: Math.max(0, ...s.map((d) => d.key)) + 1,
+                        typeId: t.id,
+                        name: '',
+                        sensorId: '',
+                        serial: '',
+                        bucketMm: 0.2,
+                      },
+                    ])
+                  }
                 >
-                  <label className="flex cursor-pointer items-start gap-2">
-                    <input
-                      type="checkbox"
-                      className="mt-0.5 h-4 w-4"
-                      checked={d.on}
-                      disabled={!mayAddSensors}
-                      onChange={(e) => set(k, { on: e.target.checked })}
-                    />
-                    <span className="min-w-0">
-                      <span className="block text-sm font-medium">{c.label}</span>
-                      <span className="block text-xs text-muted-foreground">{c.model}</span>
+                  <Plus className="h-3.5 w-3.5" /> {t.name}
+                </Button>
+              ))}
+            </div>
+            {chosen.map((d) => (
+              <div key={d.key} className="rounded-md border border-primary/50 bg-primary/5 p-3">
+                <div className="flex items-start justify-between gap-2">
+                  <p className="min-w-0">
+                    <span className="block text-sm font-medium">{nameOf(d)}</span>
+                    <span className="block text-xs text-muted-foreground">
+                      {d.type.name} · {d.type.model}
                     </span>
-                  </label>
-                  {d.on ? (
-                    <div className="mt-2 grid gap-2 pl-6 sm:grid-cols-3">
-                      <label className="block text-sm">
-                        <span className={label}>Sensor ID</span>
-                        <Input
-                          value={d.sensorId}
-                          placeholder={suggest(k)}
-                          onChange={(e) => set(k, { sensorId: e.target.value.toUpperCase() })}
-                          className="tabular h-9"
-                        />
-                      </label>
-                      <label className="block text-sm">
-                        <span className={label}>Serial number</span>
-                        <Input
-                          value={d.serial}
-                          onChange={(e) => set(k, { serial: e.target.value })}
-                          className="tabular h-9"
-                        />
-                      </label>
-                      {k === 'rain' ? (
-                        <label className="block text-sm">
-                          <span className={label}>Bucket size</span>
-                          <select
-                            value={d.bucketMm}
-                            onChange={(e) =>
-                              set(k, { bucketMm: Number(e.target.value) as BucketMm })
-                            }
-                            className={sel}
-                          >
-                            {BUCKETS.map((b) => (
-                              <option key={b} value={b}>
-                                {b} mm per tip
-                              </option>
-                            ))}
-                          </select>
-                        </label>
-                      ) : null}
-                      <div className="sm:col-span-3">{err(sensorErrors[k])}</div>
-                    </div>
-                  ) : null}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setSensors((s) => s.filter((x) => x.key !== d.key))}
+                    aria-label={`Remove ${nameOf(d)}`}
+                    className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <X className="h-4 w-4" aria-hidden />
+                  </button>
                 </div>
-              );
-            })}
+                <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                  <label className="block text-sm">
+                    <span className={label}>Name</span>
+                    <Input
+                      value={d.name}
+                      placeholder={d.suggestedName}
+                      onChange={(e) => set(d.key, { name: e.target.value })}
+                      className="h-9"
+                    />
+                  </label>
+                  <label className="block text-sm">
+                    <span className={label}>Serial number</span>
+                    <Input
+                      value={d.serial}
+                      onChange={(e) => set(d.key, { serial: e.target.value })}
+                      className="tabular h-9"
+                    />
+                  </label>
+                  <label className="block text-sm">
+                    <span className={label}>Sensor ID</span>
+                    <Input
+                      value={d.sensorId}
+                      placeholder={d.suggestedId}
+                      onChange={(e) => set(d.key, { sensorId: e.target.value.toUpperCase() })}
+                      className="tabular h-9"
+                    />
+                  </label>
+                  {d.type.kind === 'rain' ? (
+                    <label className="block text-sm">
+                      <span className={label}>Bucket size</span>
+                      <select
+                        value={d.bucketMm}
+                        onChange={(e) =>
+                          set(d.key, { bucketMm: Number(e.target.value) as BucketMm })
+                        }
+                        className={sel}
+                      >
+                        {BUCKETS.map((b) => (
+                          <option key={b} value={b}>
+                            {b} mm per tip
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  ) : null}
+                  <div className="sm:col-span-2">{err(sensorErrors[d.key])}</div>
+                </div>
+              </div>
+            ))}
             <label
               className={cn(
                 'flex cursor-pointer items-start gap-2 rounded-md border p-3',
@@ -498,11 +545,11 @@ export function AddStationWizard({ orgs, onClose }: { orgs: Organization[]; onCl
             <Review label="Sensors">
               {chosen.length || pumps ? (
                 <ul className="space-y-0.5">
-                  {chosen.map((k) => (
-                    <li key={k}>
-                      <span className="tabular font-medium">{sensorIdOf(k)}</span> —{' '}
-                      {INSTRUMENT_CATALOG[k].label}, serial {sensors[k].serial.trim()}
-                      {k === 'rain' ? `, ${sensors[k].bucketMm} mm bucket` : ''}
+                  {chosen.map((d) => (
+                    <li key={d.key}>
+                      <span className="font-medium">{nameOf(d)}</span> —{' '}
+                      <span className="tabular">{sensorIdOf(d)}</span>, serial {d.serial.trim()}
+                      {d.type.kind === 'rain' ? `, ${d.bucketMm} mm bucket` : ''}
                     </li>
                   ))}
                   {pumps ? <li>Pump station (duty + standby)</li> : null}

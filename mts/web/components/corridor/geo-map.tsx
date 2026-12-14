@@ -295,6 +295,9 @@ export function GeoMap({
   );
 }
 
+/** The room the open legend takes, with its margin. */
+const LEGEND = { w: 284, h: 246 };
+
 /**
  * Where each card goes. Each starts centred on its pin, on the side the plain map
  * uses, then moves sideways — right, or left near the edge — until it clears the
@@ -307,7 +310,8 @@ function place(
   heights: Record<string, number>,
 ): { id: LocationId; station: StationLive; pin: Point; card: Box; above: boolean }[] {
   if (!size.w) return [];
-  const placed: Box[] = [];
+  // The open legend, top right: a card beside it must keep its × clear of it.
+  const placed: Box[] = [{ left: size.w - LEGEND.w, top: 0, w: LEGEND.w, h: LEGEND.h }];
   const out: { id: LocationId; station: StationLive; pin: Point; card: Box; above: boolean }[] = [];
   const hits = (b: Box) =>
     placed.some(
@@ -353,6 +357,21 @@ function place(
     let best: { card: Box; above: boolean } | undefined = spots.find(
       (c) => inside(c.card) && !hits(c.card),
     );
+    if (!best) {
+      // Cards grow with a second sensor, and the spots by the pin can run out: take the
+      // nearest clear place anywhere on the map. The line still leads back to the pin.
+      let nearest = Infinity;
+      for (let top = GAP; top + h <= size.h - GAP; top += 12) {
+        for (let left = GAP; left + CARD_W <= size.w - GAP; left += 12) {
+          const card = { left, top, w: CARD_W, h };
+          const far = Math.hypot(left + CARD_W / 2 - pin.x, top + h / 2 - pin.y);
+          if (far < nearest && !hits(card)) {
+            nearest = far;
+            best = { card, above: top + h / 2 < pin.y };
+          }
+        }
+      }
+    }
     // Nowhere clear (a very small map): keep it by its pin, inside the map.
     best ??= {
       card: {

@@ -1,6 +1,7 @@
 import type { AlertEvent, AlertRule, Annotation, AuditEntry, ControlMode, Organization, OrgRight, OrgRightState, PumpState, Role, RoleId, RuleVersion, StationRecord, User } from '@/lib/api/types';
 import { STATIONS_BY_ID } from './seed/stations';
 import { RECIPIENT_GROUPS } from './seed/people';
+import { SENSOR_TYPES } from './seed/sensor-types';
 
 /**
  * The prototype's entire mutable surface.
@@ -40,7 +41,11 @@ interface Store {
   orgRightEdits: Map<string, Partial<Record<OrgRight, OrgRightState>>>;
   /** Stations registered in this session. */
   addedStations: StationRecord[];
-  /** Instruments added from Admin → Sensors in this session. */
+  /** Station details changed under Admin → Stations → Edit, by station. */
+  stationEdits: Map<string, import('@/lib/api/types').StationPatch>;
+  /** The sensor types, as edited under Admin → Sensor types. */
+  sensorTypes: import('@/lib/api/types').SensorType[];
+  /** Sensors added to stations in this session (Admin → Stations → Edit). */
   addedInstruments: import('@/lib/api/types').Instrument[];
   /** Edits to any instrument — serial after a like-for-like swap, status, notes. */
   instrumentEdits: Map<string, Partial<import('@/lib/api/types').Instrument>>;
@@ -81,6 +86,8 @@ function initial(): Store {
     addedOrgs: [],
     orgRightEdits: new Map(),
     addedStations: [],
+    stationEdits: new Map(),
+    sensorTypes: SENSOR_TYPES.map((t) => ({ ...t })),
     addedInstruments: [],
     instrumentEdits: new Map(),
     addedRoles: [],
@@ -130,7 +137,7 @@ export function getRevision(): number {
   return store.revision;
 }
 
-/** A location's name — a seeded station, or one added in this session under Admin → Stations. */
+/** A location's name as it stands now — renamed or added under Admin → Stations, or as seeded. */
 export function stationName(id: string): string {
-  return STATIONS_BY_ID[id as keyof typeof STATIONS_BY_ID]?.name ?? getStore().addedStations.find((s) => s.id === id)?.name ?? id;
+  return getStore().stationEdits.get(id)?.name ?? STATIONS_BY_ID[id as keyof typeof STATIONS_BY_ID]?.name ?? getStore().addedStations.find((s) => s.id === id)?.name ?? id;
 }

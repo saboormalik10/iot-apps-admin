@@ -10,6 +10,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { StatusDot, StatusPill, stationTone } from '@/components/status/status-pill';
 import { fmtDateTime, fmtSigned, fmtTime, fmtValue } from '@/lib/format';
 import { cn } from '@/lib/utils';
+import { grouped, sensorTag } from '@/features/station/reading-card';
 
 /**
  * A station at a glance, over the map (client, 9 Nov 2026: clicking a station
@@ -57,10 +58,11 @@ export function StationQuickView({ station, now, onClose }: { station: StationLi
             <section className="border-b p-4">
               <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Live readings</h3>
               <dl className="space-y-1.5 text-sm">
-                {station.readings.map((r) => (
+                {grouped(station.readings).map((r) => (
                   <div key={r.sensorId + r.parameter} className="flex items-baseline justify-between gap-3">
                     <dt className="min-w-0">
                       {PARAMETER_LABELS[r.parameter]}
+                      {sensorTag(station.readings, r) ? ` (${sensorTag(station.readings, r)})` : ''}
                       {r.thresholdLabel ? <span className="block text-[11px] text-muted-foreground">{r.thresholdLabel}</span> : null}
                     </dt>
                     <dd

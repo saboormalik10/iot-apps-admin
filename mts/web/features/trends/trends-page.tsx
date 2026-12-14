@@ -4,7 +4,7 @@ import { SHOW_EXTRAS } from '@/lib/extras';
 import { useMemo, useState } from 'react';
 import { Download } from 'lucide-react';
 import type { LocationId, ParameterId } from '@/lib/api/types';
-import { buildSeries, statusFor } from '@/lib/api/endpoints';
+import { buildSeries, stationName, statusFor } from '@/lib/api/endpoints';
 import { ChartFrame } from '@/components/charts/chart-frame';
 import { SeriesChart } from '@/components/charts/series';
 import { Button } from '@/components/ui/button';
@@ -144,7 +144,7 @@ export function TrendsPage() {
                     : x.sensorId.includes('-DN-')
                       ? ' down'
                       : '';
-                  cols[`${s.name}${where} (${spec.unit})`] = buildSeries(
+                  cols[`${stationName(s.id)}${where} (${spec.unit})`] = buildSeries(
                     compareParam,
                     s.id,
                     from,
@@ -178,7 +178,7 @@ export function TrendsPage() {
                   `${l.label === 'Water level' ? 'Water level' : `Water level — ${l.label.toLowerCase()}`} (mm)`
                 ] = l.points),
             );
-            exportAll(station.name, cols);
+            exportAll(stationName(station.id), cols);
           }}
         >
           <Download className="h-4 w-4" /> Export CSV
@@ -223,7 +223,7 @@ export function TrendsPage() {
             >
               {STATIONS.map((s) => (
                 <option key={s.id} value={s.id}>
-                  {s.name}
+                  {stationName(s.id)}
                 </option>
               ))}
             </select>

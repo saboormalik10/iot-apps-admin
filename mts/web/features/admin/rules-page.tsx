@@ -548,7 +548,7 @@ function RuleDrawer({
                   title={
                     fitted
                       ? undefined
-                      : `No ${PARAMETER_LABELS[base].toLowerCase()} sensor at ${s.name}`
+                      : `No ${PARAMETER_LABELS[base].toLowerCase()} sensor at ${stationName(s.id)}`
                   }
                   onClick={() =>
                     set(
@@ -564,7 +564,7 @@ function RuleDrawer({
                       : 'text-muted-foreground hover:bg-muted',
                   )}
                 >
-                  {s.name}
+                  {stationName(s.id)}
                   {!fitted ? <span className="sr-only"> — no sensor fitted</span> : null}
                 </button>
               );

@@ -5,12 +5,13 @@ import { Button } from '@/components/ui/button';
 
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
-import type { StationLive } from '@/lib/api/types';
+import type { LiveReading, StationLive } from '@/lib/api/types';
 import { listStations, maintenanceNow } from '@/lib/api/endpoints';
 import { CorridorMap } from '@/components/corridor/corridor-map';
 import { GeoMap } from '@/components/corridor/geo-map';
 import { StationQuickView } from './station-quick-view';
 import { ExceedancePanel } from './exceedance-panel';
+import { forCard, shortTag, twinsOf } from '@/features/station/reading-card';
 import { FloodPointsPanel } from './flood-points';
 import { VigilancePanel } from './vigilance-panel';
 import { ErrorState, LoadingState } from '@/components/screen-states';
@@ -115,7 +116,11 @@ export function CorridorPage() {
 
       <div className="space-y-2">
         <div className="flex justify-end">
-          <div className="inline-flex overflow-hidden rounded-md border bg-card" role="group" aria-label="Map background">
+          <div
+            className="inline-flex overflow-hidden rounded-md border bg-card"
+            role="group"
+            aria-label="Map background"
+          >
             {VIEWS.map((v) => (
               <button
                 key={v.id}
@@ -124,7 +129,9 @@ export function CorridorPage() {
                 aria-pressed={view === v.id}
                 className={cn(
                   'px-3 py-1.5 text-xs font-medium transition-colors',
-                  view === v.id ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted',
+                  view === v.id
+                    ? 'bg-primary text-primary-foreground'
+                    : 'text-muted-foreground hover:bg-muted',
                 )}
               >
                 {v.label}
@@ -176,18 +183,14 @@ export function CorridorPage() {
               </span>
             </div>
             <dl className="grid grid-cols-2 gap-x-3 gap-y-1 text-xs">
-              {s.readings.slice(0, 4).map((r) => (
+              {forCard(s.readings).map((r) => (
                 <div
                   key={r.sensorId + r.parameter}
                   className="flex items-baseline justify-between gap-2"
                 >
                   <dt className="truncate text-muted-foreground">
                     {label(r.parameter)}
-                    {r.sensorId.includes('-UP-')
-                      ? ' up'
-                      : r.sensorId.includes('-DN-')
-                        ? ' down'
-                        : ''}
+                    {shortTag(s.readings, r)}
                   </dt>
                   <dd
                     className={cn(
@@ -252,7 +255,10 @@ export function CorridorPage() {
             </thead>
             <tbody>
               {stations.map((s) => {
-                const get = (p: string) => s.readings.find((r) => r.parameter === p);
+                const get = (p: string) => {
+                  const first = s.readings.find((r) => r.parameter === p);
+                  return first ? twinsOf(s.readings, first) : [];
+                };
                 const logger = s.location.loggers[0];
                 return (
                   <tr key={s.location.id} className="border-b last:border-0 hover:bg-muted/40">
@@ -265,10 +271,10 @@ export function CorridorPage() {
                         {s.location.name}
                       </Link>
                     </td>
-                    <Cell reading={get('rainfall')} />
-                    <Cell reading={get('wind_mean')} />
-                    <Cell reading={get('temperature')} />
-                    <Cell reading={get('water_level')} signed />
+                    <Cell readings={get('rainfall')} />
+                    <Cell readings={get('wind_mean')} />
+                    <Cell readings={get('temperature')} />
+                    <Cell readings={get('water_level')} signed />
                     <td className="tabular whitespace-nowrap px-3 py-2">
                       {s.location.pumpStation ? (
                         <span className="rounded bg-op-running-tint px-1.5 py-0.5 text-xs font-semibold text-op-running">
@@ -280,7 +286,9 @@ export function CorridorPage() {
                     </td>
                     {showHealth ? (
                       <>
-                        <td className="tabular whitespace-nowrap px-3 py-2">{logger.batteryPct}%</td>
+                        <td className="tabular whitespace-nowrap px-3 py-2">
+                          {logger.batteryPct}%
+                        </td>
                         <td className="tabular whitespace-nowrap px-3 py-2 text-muted-foreground">
                           {logger.signal.network} {logger.signal.rssiDbm}
                         </td>
@@ -323,26 +331,26 @@ export function CorridorPage() {
   );
 }
 
-function Cell({
-  reading,
-  signed,
-}: {
-  reading?: { value: number | null; status: string; parameter: string };
-  signed?: boolean;
-}) {
-  if (!reading) return <td className="px-3 py-2 text-muted-foreground">–</td>;
-  const alert = reading.status === 'alert';
-  const warn = reading.status === 'warning';
+/** One value, or one under the other where a station has two of the same sensor. */
+function Cell({ readings, signed }: { readings: LiveReading[]; signed?: boolean }) {
+  if (!readings.length) return <td className="px-3 py-2 text-muted-foreground">–</td>;
   return (
-    <td
-      className={cn(
-        'tabular whitespace-nowrap px-3 py-2',
-        alert && 'font-semibold text-sev-alert-strong',
-        warn && 'font-medium text-sev-warning-strong',
-      )}
-    >
-      {value(reading.parameter, reading.value, signed)}
-      {alert ? ' ▲' : ''}
+    <td className="tabular whitespace-nowrap px-3 py-2">
+      {readings.map((r) => (
+        <span
+          key={r.sensorId}
+          title={readings.length > 1 ? r.name : undefined}
+          className={cn(
+            readings.length > 1 && 'block',
+            r.status === 'alert' && 'font-semibold text-sev-alert-strong',
+            r.status === 'warning' && 'font-medium text-sev-warning-strong',
+          )}
+        >
+          {value(r.parameter, r.value, signed)}
+          {r.status === 'alert' ? ' ▲' : ''}
+          {readings.length > 1 ? <span className="sr-only"> {r.name}</span> : null}
+        </span>
+      ))}
     </td>
   );
 }

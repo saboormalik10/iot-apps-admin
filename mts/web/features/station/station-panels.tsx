@@ -25,8 +25,10 @@ import { useDataRevision } from '@/lib/use-data';
 import { fmtDateTime, fmtInt, fmtSigned, fmtValue } from '@/lib/format';
 import { THRESHOLDS, THRESHOLD_LABELS } from '@/lib/mock/seed/thresholds';
 import { cn } from '@/lib/utils';
+import { STATIONS_BY_ID } from '@/lib/mock/seed/stations';
+import { SERIES } from '@/lib/viz/roles';
 import { levelThresholds } from './station-charts';
-import { pointLabel } from './reading-card';
+import { grouped, namedLabel, pointLabel, sensorTag } from './reading-card';
 
 /**
  * The station page, grouped (client, 10 Nov 2026: "Please put some thought on this
@@ -37,6 +39,9 @@ import { pointLabel } from './reading-card';
  * holds one theme: its status, one or two big numbers, the line they are judged
  * against, and one chart with that line drawn. Only what the proposal asks for is
  * shown; instrument models and tip counts sit behind the ⓘ.
+ *
+ * A station can have two of the same sensor (client, 14 Dec 2026): each then shows
+ * its own numbers under its name, and its own line on the panel's one chart.
  */
 
 type Tone = 'normal' | 'warning' | 'alert';
@@ -156,6 +161,22 @@ const modelOf = (station: StationLive, r?: LiveReading) =>
         ?.model
     : undefined;
 
+const of = (station: StationLive, ...parameters: LiveReading['parameter'][]) =>
+  station.readings.filter((r) => parameters.includes(r.parameter));
+/** Changes when a sensor is added or taken out, so the charts are drawn again. */
+const idsOf = (rs: LiveReading[]) => rs.map((r) => r.sensorId).join();
+
+/** Colours for the sensors after the first, clear of every panel's own colour. */
+const otherColor = (i: number) => [SERIES[1], SERIES[4], SERIES[3]][(i - 1) % 3];
+
+/** A second sensor's line: the same colour, dashed; from the third, a colour of its own. */
+const lineStyle = (i: number) => (i < 2 ? { dashed: i === 1 } : { color: otherColor(i) });
+
+/** The sensor's name over its numbers — only where there is another to tell it from. */
+function SensorName({ show, children }: { show: boolean; children: ReactNode }) {
+  return show ? <h3 className="mb-1 text-sm font-medium">{children}</h3> : null;
+}
+
 // ── 1. what is wrong, and is the station healthy ────────────────────────────
 
 const PANEL_OF: Record<string, string> = {
@@ -170,7 +191,9 @@ const PANEL_OF: Record<string, string> = {
 };
 
 export function StatusSummary({ station, now }: { station: StationLive; now: number }) {
-  const flagged = station.readings.filter((r) => r.status === 'alert' || r.status === 'warning');
+  const flagged = grouped(station.readings).filter(
+    (r) => r.status === 'alert' || r.status === 'warning',
+  );
   const quiet = station.location.loggers.filter((l) => silentLogger(l, now));
   return (
     <section className="rounded-lg border bg-card">
@@ -196,7 +219,7 @@ export function StatusSummary({ station, now }: { station: StationLive; now: num
             >
               {r.status === 'alert' ? '▲ ' : '● '}
               {PARAMETER_LABELS[r.parameter]}
-              {pointLabel(r.sensorId) ? ` (${pointLabel(r.sensorId)?.toLowerCase()})` : ''}{' '}
+              {sensorTag(station.readings, r) ? ` (${sensorTag(station.readings, r)})` : ''}{' '}
               {valueText(r)} —{' '}
               {r.status === 'alert' ? 'over its alert threshold' : 'approaching its threshold'}
             </a>
@@ -294,6 +317,7 @@ export function FloodPanel({ station, now }: { station: StationLive; now: number
     () =>
       levels.map((r) => ({
         id: r.sensorId,
+        label: levels.length > 1 ? (sensorTag(station.readings, r) ?? r.name) : 'Water level',
         points: buildSeries(
           'water_level',
           station.location.id,
@@ -304,12 +328,24 @@ export function FloodPanel({ station, now }: { station: StationLive; now: number
         ),
       })),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [station.location.id, minute],
+    [station.location.id, minute, idsOf(levels)],
   );
   if (!levels.length && !floats.length) return null;
 
   const lines = levelThresholds(station.location).sort((a, b) => a.value - b.value);
-  const points = levels.length ? levels : floats;
+  /* Each radar beside the float switch at the same point; whatever is left over —
+     a second float, or a float with no radar — gets a place of its own. */
+  const wheres = [...new Set([...levels, ...floats].map((r) => pointLabel(r.sensorId)))];
+  const points = wheres.flatMap((where) => {
+    const lv = levels.filter((r) => pointLabel(r.sensorId) === where);
+    const fl = floats.filter((r) => pointLabel(r.sensorId) === where);
+    return Array.from({ length: Math.max(lv.length, fl.length) }, (_, i) => ({
+      where,
+      lv: lv[i] as LiveReading | undefined,
+      float: fl[i] as LiveReading | undefined,
+    }));
+  });
+  const named = (r: LiveReading, what: string) => namedLabel(station.readings, r, what);
   const markers = events
     .filter((e) => MARK[e.id])
     .map((e) => ({
@@ -323,19 +359,21 @@ export function FloodPanel({ station, now }: { station: StationLive; now: number
   return (
     <Panel id="flood" title="Flood" tone={worst([...levels, ...floats])}>
       <div className={cn('grid gap-4', points.length > 1 && 'sm:grid-cols-2')}>
-        {points.map((lv) => {
-          const where = pointLabel(lv.sensorId);
-          const float = floats.find((f) => pointLabel(f.sensorId) === where);
-          const next = lv.value === null ? undefined : lines.find((l) => l.value > (lv.value ?? 0));
+        {points.map(({ lv, float }) => {
+          const next =
+            !lv || lv.value === null ? undefined : lines.find((l) => l.value > (lv.value ?? 0));
           return (
-            <div key={lv.sensorId} className="flex flex-wrap items-start gap-x-8 gap-y-3">
-              {lv.parameter === 'water_level' ? (
+            <div
+              key={(lv ?? float)!.sensorId}
+              className="flex flex-wrap items-start gap-x-8 gap-y-3"
+            >
+              {lv ? (
                 <Figure
-                  label={where ? `Water level — ${where.toLowerCase()}` : 'Water level'}
+                  label={named(lv, 'Water level')}
                   value={lv.value === null ? '–' : fmtSigned(lv.value)}
                   unit="mm"
                   tone={tone(lv)}
-                  detail={`${modelOf(station, lv)} radar, millimetres above datum.`}
+                  detail={`${modelOf(station, lv)}.`}
                   sub={
                     lv.value === null
                       ? 'No radar data — flood alerting continues from the float switch'
@@ -347,7 +385,7 @@ export function FloodPanel({ station, now }: { station: StationLive; now: number
               ) : null}
               {float ? (
                 <Figure
-                  label={where ? `Float switch — ${where.toLowerCase()}` : 'Float switch'}
+                  label={named(float, 'Float switch')}
                   value={float.value === 1 ? 'WET' : 'DRY'}
                   tone={tone(float)}
                   size="md"
@@ -374,11 +412,11 @@ export function FloodPanel({ station, now }: { station: StationLive; now: number
             height={220}
             series={series.map((s, i) => ({
               key: s.id,
-              label: pointLabel(s.id) ?? 'Water level',
+              label: s.label,
               points: s.points,
               parameter: 'water_level' as const,
               kind: series.length > 1 ? undefined : ('area' as const),
-              dashed: i > 0,
+              ...lineStyle(i),
             }))}
             thresholds={levelThresholds(station.location)}
             markers={markers}
@@ -398,7 +436,8 @@ export function FloodPanel({ station, now }: { station: StationLive; now: number
 // ── 3. rain ─────────────────────────────────────────────────────────────────
 
 export function RainPanel({ station, now }: { station: StationLive; now: number }) {
-  const r = station.readings.find((x) => x.parameter === 'rainfall');
+  const gauges = of(station, 'rainfall');
+  const r = gauges[0] as LiveReading | undefined;
   const minute = Math.floor(now / 60_000);
   const revision = useDataRevision();
   const [vig, setVig] = useState<VigilanceStatus | null>(null);
@@ -409,52 +448,83 @@ export function RainPanel({ station, now }: { station: StationLive; now: number 
     );
   }, [station.location.id, minute, revision, r]);
   const day = useMemo(
-    () => (r ? buildSeries('rainfall', station.location.id, now - 24 * 3_600_000, now, 49) : []),
+    () =>
+      gauges.map((g) => ({
+        id: g.sensorId,
+        name: g.name,
+        points: buildSeries(
+          'rainfall',
+          station.location.id,
+          now - 24 * 3_600_000,
+          now,
+          49,
+          g.sensorId,
+        ),
+      })),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [station.location.id, Math.floor(minute / 10), Boolean(r)],
+    [station.location.id, Math.floor(minute / 10), gauges.map((g) => g.sensorId + g.name).join()],
   );
   if (!r) return null;
-  const totals = rainTotalsNow(station.location.id);
+  const two = gauges.length > 1;
+  // The rules run on the gauge the station was set up with, not on one added later.
+  const ruleGauge = gauges.find((g) =>
+    STATIONS_BY_ID[station.location.id].sensors.some((x) => x.sensorId === g.sensorId),
+  );
   // A rule over its line is an alert; one in its vigilance countdown still needs watching.
-  const rules = vig?.rules ?? [];
+  const rules = ruleGauge ? (vig?.rules ?? []) : [];
   const rainTone: Tone =
-    tone(r) === 'alert' || rules.some((x) => x.state === 'breached')
+    worst(gauges) === 'alert' || rules.some((x) => x.state === 'breached')
       ? 'alert'
-      : tone(r) === 'warning' || rules.some((x) => x.state === 'vigilance')
+      : worst(gauges) === 'warning' || rules.some((x) => x.state === 'vigilance')
         ? 'warning'
         : 'normal';
   const mm = (v: number | null) => (v === null ? '–' : fmtValue(v, 1));
 
   return (
     <Panel id="rain" title="Rain" tone={rainTone}>
-      <div className="flex flex-wrap items-start gap-x-8 gap-y-3">
-        <Figure
-          label="Rainfall, last hour"
-          value={mm(r.value)}
-          unit="mm/hr"
-          tone={tone(r)}
-          detail={`${modelOf(station, r)} tipping bucket. ${r.note ?? ''}`}
-          sub={`Alert at ≥ ${THRESHOLDS.rainfall.intensity.value} mm/hr`}
-        />
-        <dl className="flex gap-5 text-xs">
-          {[
-            ['10 min', totals.m10],
-            ['6 h', totals.h6],
-            ['24 h', totals.h24],
-          ].map(([label, v]) => (
-            <div key={label as string}>
-              <dt className="text-muted-foreground">{label}</dt>
-              <dd className="tabular text-base font-semibold">
-                {mm(v as number | null)}{' '}
-                <span className="text-xs font-normal text-muted-foreground">mm</span>
-              </dd>
+      <div className={cn('grid gap-4', two && 'sm:grid-cols-2')}>
+        {gauges.map((g) => {
+          const totals = rainTotalsNow(station.location.id, g.sensorId);
+          return (
+            <div key={g.sensorId} className="min-w-0">
+              <SensorName show={two}>{g.name}</SensorName>
+              <div className="flex flex-wrap items-start gap-x-8 gap-y-3">
+                <Figure
+                  label="Rainfall, last hour"
+                  value={mm(g.value)}
+                  unit="mm/hr"
+                  tone={tone(g)}
+                  detail={`${modelOf(station, g)}. ${g.note ?? ''}`}
+                  sub={`Alert at ≥ ${THRESHOLDS.rainfall.intensity.value} mm/hr`}
+                />
+                <dl className="flex gap-5 text-xs">
+                  {(
+                    [
+                      ['10 min', totals.m10],
+                      ['6 h', totals.h6],
+                      ['24 h', totals.h24],
+                    ] as const
+                  ).map(([label, v]) => (
+                    <div key={label}>
+                      <dt className="text-muted-foreground">{label}</dt>
+                      <dd className="tabular text-base font-semibold">
+                        {mm(v)}{' '}
+                        <span className="text-xs font-normal text-muted-foreground">mm</span>
+                      </dd>
+                    </div>
+                  ))}
+                </dl>
+              </div>
             </div>
-          ))}
-        </dl>
+          );
+        })}
       </div>
-      {vig ? (
-        <div className="mt-4 grid gap-3 sm:grid-cols-3">
-          {vig.rules.map((rule) => (
+      {rules.length && two ? (
+        <p className="mt-4 text-xs text-muted-foreground">Alert rules, from {ruleGauge!.name}</p>
+      ) : null}
+      {rules.length ? (
+        <div className={cn('grid gap-3 sm:grid-cols-3', two ? 'mt-1.5' : 'mt-4')}>
+          {rules.map((rule) => (
             <Meter
               key={rule.id}
               label={`Rain in ${rule.windowLabel}`}
@@ -470,16 +540,18 @@ export function RainPanel({ station, now }: { station: StationLive; now: number 
       <ChartCaption>Rainfall — last 24 hours, rolling 1-hour total (mm)</ChartCaption>
       <SeriesChart
         height={160}
-        series={[
-          {
-            key: 'rain',
-            label: 'Rainfall',
-            points: day,
-            parameter: 'rainfall',
-            kind: 'bar',
-            alertAbove: THRESHOLDS.rainfall.intensity.value,
-          },
-        ]}
+        series={day.map((g, i) => ({
+          key: g.id,
+          label: two ? g.name : 'Rainfall',
+          points: g.points,
+          parameter: 'rainfall' as const,
+          kind: 'bar' as const,
+          /* One gauge's bars turn red over the line. Two gauges need their colours to
+             say which is which, so there the drawn line alone shows it. */
+          ...(two
+            ? { color: i ? otherColor(i) : undefined }
+            : { alertAbove: THRESHOLDS.rainfall.intensity.value }),
+        }))}
         thresholds={[
           {
             value: THRESHOLDS.rainfall.intensity.value,
@@ -495,75 +567,106 @@ export function RainPanel({ station, now }: { station: StationLive; now: number 
 // ── 4. wind ─────────────────────────────────────────────────────────────────
 
 export function WindPanel({ station, now }: { station: StationLive; now: number }) {
-  const mean = station.readings.find((x) => x.parameter === 'wind_mean');
-  const gust = station.readings.find((x) => x.parameter === 'wind_gust');
-  const dir = station.readings.find((x) => x.parameter === 'wind_dir');
+  const winds = of(station, 'wind_mean', 'wind_gust', 'wind_dir');
+  const ids = [...new Set(winds.map((r) => r.sensorId))];
+  const sensors = ids.map((id) => {
+    const at = (p: LiveReading['parameter']) =>
+      winds.find((r) => r.sensorId === id && r.parameter === p);
+    return {
+      id,
+      name: winds.find((r) => r.sensorId === id)!.name,
+      mean: at('wind_mean'),
+      gust: at('wind_gust'),
+      dir: at('wind_dir'),
+    };
+  });
+  const two = sensors.length > 1;
   const minute = Math.floor(now / 60_000);
   const day = useMemo(() => {
-    if (!mean) return { mean: [], gust: [] };
     const from = now - 24 * 3_600_000;
-    return {
-      mean: buildSeries('wind_mean', station.location.id, from, now, 97),
-      gust: buildSeries('wind_gust', station.location.id, from, now, 97),
-    };
+    return sensors.flatMap(({ id, name }, i) => {
+      // Mean solid, gust dashed; a second anemometer is the second colour.
+      const color = i ? otherColor(i) : undefined;
+      return [
+        {
+          key: `${id}-mean`,
+          label: two ? `${name} — mean` : 'Mean',
+          points: buildSeries('wind_mean', station.location.id, from, now, 97, id),
+          parameter: 'wind_mean' as const,
+          color,
+        },
+        {
+          key: `${id}-gust`,
+          label: two ? `${name} — gust` : 'Gust',
+          points: buildSeries('wind_gust', station.location.id, from, now, 97, id),
+          parameter: 'wind_gust' as const,
+          dashed: true,
+          color,
+        },
+      ];
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [station.location.id, Math.floor(minute / 10), Boolean(mean)]);
-  if (!mean && !gust) return null;
+  }, [station.location.id, Math.floor(minute / 10), sensors.map((x) => x.id + x.name).join()]);
+  if (!sensors.length) return null;
   const W = THRESHOLDS.wind;
 
   return (
-    <Panel id="wind" title="Wind" tone={worst([mean, gust])}>
-      <div className="flex flex-wrap items-start gap-x-8 gap-y-3">
-        {mean ? (
-          <Figure
-            label="Speed (2-min mean)"
-            value={fmtValue(mean.value, 0)}
-            unit="km/h"
-            tone={tone(mean)}
-            detail={`${modelOf(station, mean)}, 10 m.`}
-          />
-        ) : null}
-        {gust ? (
-          <Figure
-            label="Gust (3-second)"
-            value={fmtValue(gust.value, 0)}
-            unit="km/h"
-            tone={tone(gust)}
-            sub={`TSR at ≥ ${W.gustWarn.value} / ${W.gustAlert.value} · block line ≥ ${W.extreme.value}`}
-          />
-        ) : null}
-        {dir && dir.value !== null ? (
-          <div className="flex items-center gap-3">
-            {/* The arrow points where the wind is GOING; the words say where it is FROM. */}
-            <span
-              className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full border"
-              aria-hidden
-            >
-              <ArrowUp
-                className="h-6 w-6 text-[hsl(var(--chart-7))]"
-                style={{ transform: `rotate(${(dir.value + 180) % 360}deg)` }}
-              />
-            </span>
-            <div>
-              <p className="text-xs text-muted-foreground">Direction</p>
-              <p className="tabular text-xl font-semibold">
-                {compass(dir.value)}{' '}
-                <span className="text-sm font-normal text-muted-foreground">
-                  {fmtInt(dir.value)}°
-                </span>
-              </p>
-              <p className="text-xs text-muted-foreground">where it blows from</p>
+    <Panel id="wind" title="Wind" tone={worst(winds)}>
+      <div className="space-y-4">
+        {sensors.map(({ id, name, mean, gust, dir }) => (
+          <div key={id}>
+            <SensorName show={two}>{name}</SensorName>
+            <div className="flex flex-wrap items-start gap-x-8 gap-y-3">
+              {mean ? (
+                <Figure
+                  label="Speed (2-min mean)"
+                  value={fmtValue(mean.value, 0)}
+                  unit="km/h"
+                  tone={tone(mean)}
+                  detail={`${modelOf(station, mean)}, 10 m.`}
+                />
+              ) : null}
+              {gust ? (
+                <Figure
+                  label="Gust (3-second)"
+                  value={fmtValue(gust.value, 0)}
+                  unit="km/h"
+                  tone={tone(gust)}
+                  sub={`TSR at ≥ ${W.gustWarn.value} / ${W.gustAlert.value} · block line ≥ ${W.extreme.value}`}
+                />
+              ) : null}
+              {dir && dir.value !== null ? (
+                <div className="flex items-center gap-3">
+                  {/* The arrow points where the wind is GOING; the words say where it is FROM. */}
+                  <span
+                    className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full border"
+                    aria-hidden
+                  >
+                    <ArrowUp
+                      className="h-6 w-6 text-[hsl(var(--chart-7))]"
+                      style={{ transform: `rotate(${(dir.value + 180) % 360}deg)` }}
+                    />
+                  </span>
+                  <div>
+                    <p className="text-xs text-muted-foreground">Direction</p>
+                    <p className="tabular text-xl font-semibold">
+                      {compass(dir.value)}{' '}
+                      <span className="text-sm font-normal text-muted-foreground">
+                        {fmtInt(dir.value)}°
+                      </span>
+                    </p>
+                    <p className="text-xs text-muted-foreground">where it blows from</p>
+                  </div>
+                </div>
+              ) : null}
             </div>
           </div>
-        ) : null}
+        ))}
       </div>
       <ChartCaption>Wind — last 24 hours (km/h) · solid: mean · dashed: gust</ChartCaption>
       <SeriesChart
         height={180}
-        series={[
-          { key: 'mean', label: 'Mean', points: day.mean, parameter: 'wind_mean' },
-          { key: 'gust', label: 'Gust', points: day.gust, parameter: 'wind_gust', dashed: true },
-        ]}
+        series={day}
         thresholds={[
           { value: W.gustWarn.value, label: THRESHOLD_LABELS.windGust, tone: 'critical' },
         ]}
@@ -575,57 +678,85 @@ export function WindPanel({ station, now }: { station: StationLive; now: number 
 // ── 5. weather ──────────────────────────────────────────────────────────────
 
 export function WeatherPanel({ station, now }: { station: StationLive; now: number }) {
-  const temp = station.readings.find((x) => x.parameter === 'temperature');
-  const rh = station.readings.find((x) => x.parameter === 'humidity');
-  const pres = station.readings.find((x) => x.parameter === 'pressure');
+  const readings = of(station, 'temperature', 'humidity', 'pressure');
+  const ids = [...new Set(readings.map((r) => r.sensorId))];
+  const sensors = ids.map((id) => {
+    const at = (p: LiveReading['parameter']) =>
+      readings.find((r) => r.sensorId === id && r.parameter === p);
+    return {
+      id,
+      name: readings.find((r) => r.sensorId === id)!.name,
+      temp: at('temperature'),
+      rh: at('humidity'),
+      pres: at('pressure'),
+    };
+  });
+  const two = sensors.length > 1;
   const minute = Math.floor(now / 60_000);
   const day = useMemo(
     () =>
-      temp ? buildSeries('temperature', station.location.id, now - 24 * 3_600_000, now, 97) : [],
+      sensors
+        .filter((x) => x.temp)
+        .map(({ id, name }, i) => ({
+          key: id,
+          label: two ? name : 'Temperature',
+          points: buildSeries(
+            'temperature',
+            station.location.id,
+            now - 24 * 3_600_000,
+            now,
+            97,
+            id,
+          ),
+          parameter: 'temperature' as const,
+          kind: two ? undefined : ('area' as const),
+          ...lineStyle(i),
+        })),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [station.location.id, Math.floor(minute / 10), Boolean(temp)],
+    [station.location.id, Math.floor(minute / 10), sensors.map((x) => x.id + x.name).join()],
   );
-  if (!temp && !rh && !pres) return null;
+  if (!sensors.length) return null;
   const T = THRESHOLDS.temperature;
 
   return (
-    <Panel id="weather" title="Weather" tone={worst([temp, rh, pres])}>
-      <div className="flex flex-wrap items-start gap-x-8 gap-y-3">
-        {temp ? (
-          <Figure
-            label="Air temperature"
-            value={fmtValue(temp.value, 1)}
-            unit="°C"
-            tone={tone(temp)}
-            detail={`${modelOf(station, temp)}, 1.5–2 m above rail.`}
-            sub={`Heat alerts at ≥ ${T.heat1.value} / ${T.heat2.value} °C`}
-          />
-        ) : null}
-        {rh ? <Figure label="Humidity" value={fmtValue(rh.value, 0)} unit="%RH" size="md" /> : null}
-        {pres ? (
-          <Figure
-            label="Pressure"
-            value={fmtValue(pres.value, 1)}
-            unit="hPa"
-            size="md"
-            sub={pres.note}
-          />
-        ) : null}
+    <Panel id="weather" title="Weather" tone={worst(readings)}>
+      <div className="space-y-4">
+        {sensors.map(({ id, name, temp, rh, pres }) => (
+          <div key={id}>
+            <SensorName show={two}>{name}</SensorName>
+            <div className="flex flex-wrap items-start gap-x-8 gap-y-3">
+              {temp ? (
+                <Figure
+                  label="Air temperature"
+                  value={fmtValue(temp.value, 1)}
+                  unit="°C"
+                  tone={tone(temp)}
+                  detail={`${modelOf(station, temp)}, 1.5–2 m above rail.`}
+                  sub={`Heat alerts at ≥ ${T.heat1.value} / ${T.heat2.value} °C`}
+                />
+              ) : null}
+              {rh ? (
+                <Figure label="Humidity" value={fmtValue(rh.value, 0)} unit="%RH" size="md" />
+              ) : null}
+              {pres ? (
+                <Figure
+                  label="Pressure"
+                  value={fmtValue(pres.value, 1)}
+                  unit="hPa"
+                  size="md"
+                  sub={pres.note}
+                />
+              ) : null}
+            </div>
+          </div>
+        ))}
       </div>
       {day.length ? (
         <>
           <ChartCaption>Air temperature — last 24 hours (°C)</ChartCaption>
           <SeriesChart
             height={180}
-            series={[
-              {
-                key: 'temp',
-                label: 'Temperature',
-                points: day,
-                parameter: 'temperature',
-                kind: 'area',
-              },
-            ]}
+            series={day}
             thresholds={[
               { value: T.heat1.value, label: THRESHOLD_LABELS.tempHeat1, tone: 'critical' },
             ]}

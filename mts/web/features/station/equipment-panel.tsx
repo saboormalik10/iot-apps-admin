@@ -113,7 +113,7 @@ export function EquipmentPanel({ station }: { station: StationLocation }) {
             From the sensor register — instruments, how each is wired to the OMC-048 (§4.3), and the station infrastructure (§5.7).
           </p>
         </div>
-        <Link href="/admin/sensors" className="text-xs font-medium text-primary-strong hover:underline">
+        <Link href={`/admin/stations/${station.id}#sensors`} className="text-xs font-medium text-primary-strong hover:underline">
           Manage sensors →
         </Link>
       </header>

@@ -12,6 +12,7 @@ import {
   removeUser,
   setUserStatus,
   updateUser,
+  stationName,
 } from '@/lib/api/endpoints';
 import { LoadingState } from '@/components/screen-states';
 import { Button } from '@/components/ui/button';
@@ -19,7 +20,6 @@ import { Input } from '@/components/ui/input';
 import { useDemoClock } from '@/lib/demo-clock';
 import { fmtRelative } from '@/lib/format';
 import { ROLES, ROLES_BY_ID } from '@/lib/mock/seed/people';
-import { STATIONS_BY_ID } from '@/lib/mock/seed/stations';
 import {
   Dialog,
   DialogContent,
@@ -209,7 +209,7 @@ export function UsersPage() {
                 {isSuperUser ? `${orgName(u.orgId)} · ` : ''}
                 {u.stationAccess === 'all'
                   ? 'All stations'
-                  : u.stationAccess.map((x) => STATIONS_BY_ID[x].name).join(', ')}{' '}
+                  : u.stationAccess.map((x) => stationName(x)).join(', ')}{' '}
                 · {u.lastLogin ? `last login ${fmtRelative(u.lastLogin, now)}` : 'never signed in'}
               </p>
               {!can('addUsers') ? <p className="text-xs text-muted-foreground">View only</p> : null}
@@ -301,7 +301,7 @@ export function UsersPage() {
                   <td className="px-3 py-2 text-muted-foreground">
                     {u.stationAccess === 'all'
                       ? 'All stations'
-                      : u.stationAccess.map((s) => STATIONS_BY_ID[s].name).join(', ')}
+                      : u.stationAccess.map((s) => stationName(s)).join(', ')}
                   </td>
                   <td className="px-3 py-2">
                     <span
@@ -609,7 +609,7 @@ function UserDialog({
                           : 'text-muted-foreground ring-border hover:bg-muted',
                       )}
                     >
-                      {st.name}
+                      {stationName(st.id)}
                     </button>
                   );
                 })}

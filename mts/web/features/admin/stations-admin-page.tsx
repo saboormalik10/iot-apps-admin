@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Plus } from 'lucide-react';
+import { ExternalLink, Pencil, Plus } from 'lucide-react';
 import type { Instrument, Organization, StationMeasure, StationRecord } from '@/lib/api/types';
 import { listInstruments, listOrganisations, listStationRecords } from '@/lib/api/endpoints';
 import { LoadingState } from '@/components/screen-states';
@@ -19,6 +19,9 @@ import { AddStationWizard } from './add-station-wizard';
  * own only once the Super User has granted "Add stations". A new station is
  * registered in Commissioning — no data yet — and joins the map once its
  * position is set and its first readings arrive.
+ *
+ * Choosing a station here opens its edit page, not its live view: this is the
+ * screen for setting a station up (client, 14 Dec 2026). "View live" is beside it.
  */
 const MEASURES: { id: StationMeasure; label: string }[] = [
   { id: 'rain', label: 'Rain' },
@@ -57,7 +60,7 @@ export function StationsAdminPage() {
         Every monitoring station
         {isSuperUser ? ', in every organisation' : ' in Metro Trains Sydney'}. A new station starts
         in Commissioning and appears on the map once its position is set and its first readings
-        arrive.
+        arrive. Choose a station to edit its details or add sensors to it.
       </p>
 
       <div className="flex flex-wrap items-center gap-2">
@@ -101,6 +104,7 @@ export function StationsAdminPage() {
                   'Sensors',
                   'Added',
                   'Status',
+                  'Actions',
                 ].map((h) => (
                   <th key={h} className="whitespace-nowrap px-3 py-2 text-left text-xs font-medium">
                     {h}
@@ -112,18 +116,12 @@ export function StationsAdminPage() {
               {shown.map((s) => (
                 <tr key={s.id} className="border-b last:border-0 hover:bg-muted/40">
                   <td className="whitespace-nowrap px-3 py-2">
-                    {s.added ? (
-                      <span className="font-medium">
-                        {s.ordinal}. {s.name}
-                      </span>
-                    ) : (
-                      <Link
-                        href={`/stations/${s.id}`}
-                        className="font-medium hover:text-primary hover:underline"
-                      >
-                        {s.ordinal}. {s.name}
-                      </Link>
-                    )}
+                    <Link
+                      href={`/admin/stations/${s.id}`}
+                      className="font-medium hover:text-primary hover:underline"
+                    >
+                      {s.ordinal}. {s.name}
+                    </Link>
                   </td>
                   {isSuperUser ? (
                     <td className="whitespace-nowrap px-3 py-2 text-xs">{s.orgName}</td>
@@ -176,6 +174,26 @@ export function StationsAdminPage() {
                       {s.status === 'live' ? 'Live' : 'Commissioning'}
                     </span>
                   </td>
+                  <td className="whitespace-nowrap px-3 py-2 text-xs">
+                    <span className="flex items-center gap-3">
+                      <Link
+                        href={`/admin/stations/${s.id}`}
+                        aria-label={`Edit ${s.name}`}
+                        className="inline-flex items-center gap-1 font-medium text-primary-strong hover:underline"
+                      >
+                        <Pencil className="h-3.5 w-3.5" aria-hidden /> Edit
+                      </Link>
+                      {s.status === 'live' ? (
+                        <Link
+                          href={`/stations/${s.id}`}
+                          aria-label={`View ${s.name} live`}
+                          className="inline-flex items-center gap-1 text-muted-foreground hover:text-foreground hover:underline"
+                        >
+                          <ExternalLink className="h-3.5 w-3.5" aria-hidden /> View live
+                        </Link>
+                      ) : null}
+                    </span>
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -193,13 +211,13 @@ export function StationsAdminPage() {
   );
 }
 
-/** How many sensors a station has, and how many are still being commissioned; opens its list in Sensors. */
+/** How many sensors a station has, and how many are still being commissioned; opens them on its edit page. */
 function SensorCount({ items, stationId }: { items: Instrument[]; stationId: string }) {
   if (!items.length) return <span className="text-muted-foreground">None yet</span>;
   const commissioning = items.filter((i) => i.status === 'commissioning').length;
   return (
     <Link
-      href={`/admin/sensors?station=${stationId}`}
+      href={`/admin/stations/${stationId}#sensors`}
       className="hover:text-primary hover:underline"
     >
       <span className="tabular font-medium">{items.length}</span> fitted

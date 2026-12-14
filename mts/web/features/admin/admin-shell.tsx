@@ -19,7 +19,7 @@ const TABS: { href: string; label: string; superOnly?: boolean }[] = [
   { href: '/admin/roles', label: 'Roles' },
   { href: '/admin/rules', label: 'Alert rules' },
   { href: '/admin/stations', label: 'Stations' },
-  { href: '/admin/sensors', label: 'Sensors' },
+  { href: '/admin/sensors', label: 'Sensor types' },
   { href: '/admin/rain-test', label: 'Rain rule test' },
   { href: '/admin/recipients', label: 'Recipients' },
   { href: '/admin/audit', label: 'Audit trail' },
@@ -33,7 +33,8 @@ const PROPOSAL_TABS: Record<string, { title: string; intro?: string }> = {
   // Client, 9 Nov 2026: "Where do I define these recipients?" — the groups an alert rule sends to.
   '/admin/recipients': { title: 'Recipients' },
   '/admin/stations': { title: 'Stations' },
-  '/admin/sensors': { title: 'Sensors' },
+  // Client, 14 Dec 2026: define types here; a station's sensors are added on its edit page.
+  '/admin/sensors': { title: 'Sensor types' },
   // Client, 2 Nov 2026: test cases, a simulation and test data for the 3-day rain rule.
   '/admin/rain-test': { title: '3-day rainfall rule — simulation and test cases' },
 };

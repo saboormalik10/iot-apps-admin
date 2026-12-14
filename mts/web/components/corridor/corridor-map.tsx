@@ -10,6 +10,7 @@ import { SHOW_EXTRAS } from '@/lib/extras';
 import { THRESHOLDS } from '@/lib/mock/seed/thresholds';
 import { Wrench } from 'lucide-react';
 import { MapLegend } from './map-legend';
+import { forCard, shortTag } from '@/features/station/reading-card';
 import { CardClose, CardsToggle, pinClick, useCards, type Cards } from './map-cards';
 
 /**
@@ -270,13 +271,14 @@ export function StationCardBody({
   onClose?: () => void;
 }) {
   const tone = stationTone(station.status);
-  /* The order the client's Figure 6 lists them in, and never more than four —
-     a card that grows past that stops being glanceable. */
+  /* The order the client's Figure 6 lists them in, and never more than four
+     measurements — a card that grows past that stops being glanceable. */
   const ORDER = ['rainfall', 'water_level', 'temperature', 'wind_mean', 'float_switch'];
-  const shown = station.readings
-    .filter((r) => ORDER.includes(r.parameter))
-    .sort((a, b) => ORDER.indexOf(a.parameter) - ORDER.indexOf(b.parameter))
-    .slice(0, 4);
+  const shown = forCard(
+    station.readings
+      .filter((r) => ORDER.includes(r.parameter))
+      .sort((a, b) => ORDER.indexOf(a.parameter) - ORDER.indexOf(b.parameter)),
+  );
 
   return (
     <div className="relative">
@@ -311,7 +313,7 @@ export function StationCardBody({
             >
               <dt className="truncate text-muted-foreground">
                 {shortLabel(r.parameter)}
-                {r.sensorId.includes('-UP-') ? ' up' : r.sensorId.includes('-DN-') ? ' down' : ''}
+                {shortTag(shown, r)}
               </dt>
               <dd
                 className={cn(

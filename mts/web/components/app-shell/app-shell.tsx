@@ -19,6 +19,7 @@ import {
   maintenanceWindows,
   stationCount,
   unacknowledgedCount,
+  stationName,
 } from '@/lib/api/endpoints';
 import { fmtClock, fmtDateTime, sydneyZone } from '@/lib/format';
 import { cn } from '@/lib/utils';
@@ -135,7 +136,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                               className={cn('cursor-pointer', here && 'font-semibold text-primary-strong')}
                             >
                               <span className="tabular w-5 text-muted-foreground">{st.ordinal}.</span>
-                              {st.name}
+                              {stationName(st.id)}
                             </Link>
                           </DropdownMenuItem>
                         );
@@ -293,7 +294,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                       pathname.startsWith(`/stations/${st.id}`) ? 'bg-white/15 text-white' : 'text-header-muted',
                     )}
                   >
-                    {st.ordinal}. {st.name}
+                    {st.ordinal}. {stationName(st.id)}
                   </Link>
                 </li>
               ))}

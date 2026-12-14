@@ -7,6 +7,7 @@ import type {
   HealthFinding,
   HistoryQuery,
   HistoryRow,
+  Instrument,
   LiveReading,
   LocationId,
   Paged,
@@ -17,6 +18,7 @@ import type {
   Reading,
   Role,
   RuleVersion,
+  SensorFit,
   Series,
   StationLive,
   StationLocation,
@@ -25,7 +27,7 @@ import type {
   User,
 } from '@/lib/api/types';
 import { STORM_DAY, now, sydneyAt, sydneyDayStart } from './clock';
-import { batteryPct, solarInputW, valueAt } from './generate/profiles';
+import { batteryPct, solarInputW, valueAt, waterLevelMm } from './generate/profiles';
 import { pumpRunLog } from './generate/pump-sim';
 import { hash } from './generate/rng';
 import { seededEvents } from './seed/events';
@@ -35,6 +37,7 @@ import { DEMO_USER, OTHER_ORG_USERS, ROLES, SUPER_USER, USERS } from './seed/peo
 export { DEMO_USER };
 import { ALERT_RULES, RULE_HISTORY } from './seed/rules';
 import { CAMPSIE_RADAR, WINDSOR_HANDOVER, campsieRadarOut } from './seed/incidents';
+import { PARAMETERS_OF_KIND, kindOf, seededSensorName } from './seed/sensor-types';
 import { LOGGER_COUNT, STATIONS, STATIONS_BY_ID } from './seed/stations';
 import { THRESHOLDS, THRESHOLD_LABELS } from './seed/thresholds';
 import { getStore, mutate, stationName } from './store';
@@ -152,7 +155,7 @@ export function compass(deg: number): string {
 }
 
 /** The line under a reading: what it is, and the context a controller reads it with. */
-/** The bucket size set for a rain gauge in Admin → Sensors (0.2 mm as supplied). */
+/** The bucket size set for a rain gauge on its station's edit page (0.2 mm as supplied). */
 function bucketFor(sensorId: string): number {
   const store = getStore();
   return (
@@ -160,6 +163,46 @@ function bucketFor(sensorId: string): number {
     store.addedInstruments.find((i) => i.sensorId === sensorId)?.bucketMm ??
     0.2
   );
+}
+
+/**
+ * One sensor's reading at a moment. A sensor added in this session has no series of
+ * its own, so it follows its location's weather with a small, fixed difference — as
+ * two real instruments a few metres apart would read.
+ */
+function readerFor(
+  parameter: ParameterId,
+  locationId: LocationId,
+  sensorId?: string,
+): (t: number) => number | null {
+  const base = (t: number) => valueAt(parameter, locationId, t, sensorId);
+  if (!sensorId || !getStore().addedInstruments.some((i) => i.sensorId === sensorId)) return base;
+  const n = hash(`second:${sensorId}`) % 100;
+  const off = (n % 2 ? 1 : -1) * (0.04 + (n / 100) * 0.06); // ±4 to 10 %
+  const dec1 = (v: number) => Math.round(v * 10) / 10;
+  const bucket = bucketFor(sensorId);
+  return (t) => {
+    if (parameter === 'water_level') {
+      // Read past Campsie's failed radar: this is another instrument.
+      const mm = waterLevelMm(locationId, t);
+      return Math.round((sensorId.includes('-DN-') ? mm * 0.82 - 4 : mm) * (1 + off));
+    }
+    const v = base(t);
+    if (v === null || parameter === 'float_switch') return v;
+    if (parameter.startsWith('rain')) return dec1(Math.round((v * (1 + off)) / bucket) * bucket);
+    switch (parameter) {
+      case 'temperature':
+        return dec1(v + off * 8);
+      case 'humidity':
+        return Math.min(100, dec1(v + off * 30));
+      case 'pressure':
+        return dec1(v + off * 4);
+      case 'wind_dir':
+        return (Math.round(v + off * 60) + 360) % 360;
+      default:
+        return dec1(v * (1 + off));
+    }
+  };
 }
 
 function fmtSydneyTime(t: number): string {
@@ -175,7 +218,7 @@ function noteFor(parameter: ParameterId, sensorId: string, locationId: LocationI
       /* §5.1: the gauge counts 0.2 mm tips; the hour's tally is that many tips. */
       const bucket = bucketFor(sensorId);
       const tips = Math.round((value ?? 0) / bucket);
-      return `${tips} tips this hour (${bucket} mm bucket) · 10 min ${valueAt('rain_10m', locationId, t)} · 6 h ${valueAt('rain_6h', locationId, t)} · 24 h ${valueAt('rain_24h', locationId, t)} mm`;
+      return `${tips} tips this hour (${bucket} mm bucket) · 10 min ${readerFor('rain_10m', locationId, sensorId)(t)} · 6 h ${readerFor('rain_6h', locationId, sensorId)(t)} · 24 h ${readerFor('rain_24h', locationId, sensorId)(t)} mm`;
     }
     case 'float_switch': {
       // The float's own radar is the YGRD on the same mast.
@@ -186,7 +229,7 @@ function noteFor(parameter: ParameterId, sensorId: string, locationId: LocationI
       return `Trips at +${trip} mm · radar +${radar} mm — ${agree ? 'agree' : 'DISAGREE, discrepancy alarm'}`;
     }
     case 'wind_mean': {
-      const dir = valueAt('wind_dir', locationId, t);
+      const dir = readerFor('wind_dir', locationId, sensorId)(t);
       return `2-minute mean · from ${compass(dir ?? 0)} (${dir}°)`;
     }
     case 'wind_gust':
@@ -194,7 +237,7 @@ function noteFor(parameter: ParameterId, sensorId: string, locationId: LocationI
     case 'wind_dir':
       return value === null ? undefined : `From the ${compass(value)} — where the wind is blowing from`;
     case 'pressure': {
-      const before = valueAt('pressure', locationId, t - 3 * 3_600_000) ?? 0;
+      const before = readerFor('pressure', locationId, sensorId)(t - 3 * 3_600_000) ?? 0;
       const d = Math.round(((value ?? 0) - before) * 10) / 10;
       return `${d < 0 ? 'Falling' : d > 0 ? 'Rising' : 'Steady'} ${Math.abs(d)} hPa in 3 h`;
     }
@@ -227,18 +270,57 @@ export function buildSeries(
   const raw = span / maxPoints;
   const step = NICE.find((n) => n >= raw) ?? NICE[NICE.length - 1];
   const points: Reading[] = [];
+  const read = readerFor(parameter, locationId, sensorId);
   for (let t = Math.ceil(from / step) * step; t <= to; t += step) {
-    const v = valueAt(parameter, locationId, t, sensorId);
+    const v = read(t);
     points.push({ t, v, status: statusFor(parameter, v) });
   }
   if (!points.length || points[points.length - 1].t < to) {
-    const v = valueAt(parameter, locationId, to, sensorId);
+    const v = read(to);
     points.push({ t: to, v, status: statusFor(parameter, v) });
   }
   return points;
 }
 
 // ── stations ────────────────────────────────────────────────────────────────
+
+/**
+ * The sensors in service at a station: those it was fitted with and those added on
+ * its edit page. One still in Commissioning, or decommissioned, shows no reading.
+ */
+function sensorsInService(station: StationLocation): (SensorFit & { name: string })[] {
+  const { addedInstruments, instrumentEdits, sensorTypes } = getStore();
+  const modelOf = (typeId: string | undefined, fallback: string) =>
+    sensorTypes.find((x) => x.id === typeId)?.model ?? fallback;
+  const seeded = station.sensors.map((s) => {
+    const kind = kindOf(s.parameter);
+    return {
+      ...s,
+      name: kind ? seededSensorName(kind, s.sensorId) : PARAMETER_LABELS[s.parameter],
+      model: modelOf(kind, s.model),
+      status: 'in-service' as Instrument['status'],
+    };
+  });
+  const added = addedInstruments
+    .filter((i) => i.locationId === station.id)
+    .flatMap((i) =>
+      PARAMETERS_OF_KIND[i.kind].map((parameter) => ({
+        parameter,
+        sensorId: i.sensorId,
+        name: i.name,
+        model: modelOf(i.typeId, i.model),
+        unit: PARAMETER_UNITS[parameter],
+        status: i.status,
+      })),
+    );
+  return [...seeded, ...added]
+    .map((s) => {
+      const edit = instrumentEdits.get(s.sensorId);
+      return { ...s, name: edit?.name ?? s.name, status: edit?.status ?? s.status };
+    })
+    .filter((s) => s.status === 'in-service')
+    .map(({ status: _status, ...fit }) => fit);
+}
 
 function liveReadingsFor(locationId: LocationId, t: number): LiveReading[] {
   const station = STATIONS_BY_ID[locationId];
@@ -252,13 +334,14 @@ function liveReadingsFor(locationId: LocationId, t: number): LiveReading[] {
    */
   const seen = new Set<string>();
   const out: LiveReading[] = [];
-  for (const sensor of station.sensors) {
+  for (const sensor of sensorsInService(station)) {
     if (seen.has(sensor.sensorId + sensor.parameter)) continue;
     seen.add(sensor.sensorId + sensor.parameter);
-    const value = valueAt(sensor.parameter, locationId, t, sensor.sensorId);
+    const value = readerFor(sensor.parameter, locationId, sensor.sensorId)(t);
     out.push({
       parameter: sensor.parameter,
       sensorId: sensor.sensorId,
+      name: sensor.name,
       value,
       unit: PARAMETER_UNITS[sensor.parameter],
       status: statusFor(sensor.parameter, value),
@@ -282,8 +365,18 @@ export function stationStatusFrom(readings: LiveReading[], online: boolean): Sta
 
 /** Power telemetry comes from the generator, so every screen quotes one figure. */
 function withLivePower(station: (typeof STATIONS)[number], t: number) {
+  const edit = getStore().stationEdits.get(station.id);
   return {
     ...station,
+    sensors: sensorsInService(station),
+    // Admin → Stations → Edit: the map and the station page follow what was saved there.
+    ...(edit
+      ? {
+          name: edit.name,
+          track: edit.track,
+          chainage: { ...station.chainage, label: edit.chainage },
+        }
+      : {}),
     loggers: station.loggers.map((l) => ({
       ...l,
       batteryPct: batteryPct(l.id, t),
@@ -296,7 +389,11 @@ function withLivePower(station: (typeof STATIONS)[number], t: number) {
 
 
 /** The rain gauge's rolling totals, mm — the 10-minute, 1, 6 and 24-hour windows of §5.1. */
-export function rainTotalsNow(locationId: LocationId): {
+export function rainTotalsNow(
+  locationId: LocationId,
+  /** One gauge, where a station has two. */
+  sensorId?: string,
+): {
   m10: number | null;
   h1: number | null;
   h6: number | null;
@@ -304,10 +401,10 @@ export function rainTotalsNow(locationId: LocationId): {
 } {
   const t = now();
   return {
-    m10: valueAt('rain_10m', locationId, t),
-    h1: valueAt('rain_1h', locationId, t),
-    h6: valueAt('rain_6h', locationId, t),
-    h24: valueAt('rain_24h', locationId, t),
+    m10: readerFor('rain_10m', locationId, sensorId)(t),
+    h1: readerFor('rain_1h', locationId, sensorId)(t),
+    h6: readerFor('rain_6h', locationId, sensorId)(t),
+    h24: readerFor('rain_24h', locationId, sensorId)(t),
   };
 }
 
@@ -465,7 +562,8 @@ export function allEvents(): AlertEvent[] {
   return events
     .map((e) => {
       const ack = store.acknowledged.get(e.id);
-      return ack ? { ...e, acknowledgement: ack } : e;
+      const named = { ...e, locationName: stationName(e.locationId) };
+      return ack ? { ...named, acknowledgement: ack } : named;
     })
     .sort((a, b) => b.t - a.t);
 }
@@ -794,7 +892,7 @@ export async function runHistoryQuery(q: HistoryQuery): Promise<Paged<HistoryRow
         rows.push({
           t,
           locationId,
-          locationName: station.name,
+          locationName: stationName(locationId),
           parameter,
           parameterLabel: PARAMETER_LABELS[parameter],
           value,

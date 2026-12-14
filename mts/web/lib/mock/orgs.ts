@@ -4,11 +4,13 @@ import type {
   OrgRight,
   StationInput,
   StationMeasure,
+  StationPatch,
   StationRecord,
   User,
 } from '@/lib/api/types';
 import { now } from './clock';
 import { actingUser, recordAudit } from './api';
+import { instrumentsNow } from './insights';
 import { OTHER_ORG_USERS, USERS } from './seed/people';
 import { ORGANISATIONS, RIGHT_LABELS } from './seed/orgs';
 import { STATIONS } from './seed/stations';
@@ -136,14 +138,22 @@ export async function setOrgRight(orgId: string, right: OrgRight, on: boolean): 
 
 // ── stations ────────────────────────────────────────────────────────────────
 
-function measuresOf(s: (typeof STATIONS)[number]): StationMeasure[] {
-  const has = (p: string) => s.sensors.some((x) => x.parameter === p);
+/** What a station measures follows from the sensors fitted there now, plus its pumps. */
+function measuresOf(
+  id: string,
+  pumps: boolean,
+  instruments: ReturnType<typeof instrumentsNow>,
+): StationMeasure[] {
+  const has = (...kinds: string[]) =>
+    instruments.some(
+      (i) => i.locationId === id && i.status !== 'decommissioned' && kinds.includes(i.kind),
+    );
   return [
-    has('rainfall') && 'rain',
-    has('water_level') && 'flood',
-    has('temperature') && 'temp',
-    has('wind_mean') && 'wind',
-    s.pumpStation && 'pump',
+    has('rain') && 'rain',
+    has('level', 'float') && 'flood',
+    has('gmx') && 'temp',
+    has('wind') && 'wind',
+    pumps && 'pump',
   ].filter(Boolean) as StationMeasure[];
 }
 
@@ -157,12 +167,18 @@ function stationRecordsNow(): StationRecord[] {
     chainage: s.chainage.label,
     loggerId: s.loggers.map((l) => l.id).join(', '),
     track: s.track,
-    measures: measuresOf(s),
+    measures: s.pumpStation ? ['pump'] : [],
     status: 'live',
     createdAt: ORGANISATIONS[0].createdAt,
     createdBy: 'Platform Super User',
   }));
-  return [...seeded, ...getStore().addedStations];
+  const { addedStations, stationEdits } = getStore();
+  const instruments = instrumentsNow();
+  return [...seeded, ...addedStations].map((s) => ({
+    ...s,
+    ...(stationEdits.get(s.id) ?? {}),
+    measures: measuresOf(s.id, s.measures.includes('pump'), instruments),
+  }));
 }
 
 export async function listStationRecords(orgId: string | 'all' = 'all'): Promise<StationRecord[]> {
@@ -192,6 +208,37 @@ export async function addStation(input: StationInput): Promise<string> {
     'station',
   );
   return settle(id, 240);
+}
+
+/** Saves a station's details (Admin → Stations → Edit) and says in the audit trail what changed. */
+export async function updateStation(id: string, patch: StationPatch): Promise<void> {
+  const before = stationRecordsNow().find((s) => s.id === id);
+  if (!before) return settle(undefined);
+  const gps = (g: StationPatch['gps']) =>
+    g ? `${g.lat.toFixed(5)}, ${g.lng.toFixed(5)}` : 'pending survey';
+  const changes = [
+    before.name !== patch.name && `name ${before.name} → ${patch.name}`,
+    before.chainage !== patch.chainage && `chainage ${before.chainage} → ${patch.chainage}`,
+    before.track !== patch.track && `track ${before.track} → ${patch.track}`,
+    gps(before.gps) !== gps(patch.gps) && `GPS ${gps(before.gps)} → ${gps(patch.gps)}`,
+    before.loggerId !== patch.loggerId && `logger ${before.loggerId} → ${patch.loggerId}`,
+  ].filter(Boolean);
+  if (!changes.length) return settle(undefined);
+  const moved =
+    before.loggerId !== patch.loggerId
+      ? instrumentsNow().filter((i) => i.locationId === id && i.loggerId === before.loggerId)
+      : [];
+  mutate((s) => {
+    s.stationEdits.set(id, patch);
+    // Its sensors are wired to the logger, so they follow it.
+    for (const i of moved)
+      s.instrumentEdits.set(i.sensorId, {
+        ...(s.instrumentEdits.get(i.sensorId) ?? {}),
+        loggerId: patch.loggerId,
+      });
+  });
+  recordAudit('Station edited', `${before.name} — ${changes.join('; ')}`, 'station');
+  return settle(undefined, 200);
 }
 
 // ── recipient groups (Admin → Recipients) ───────────────────────────────────

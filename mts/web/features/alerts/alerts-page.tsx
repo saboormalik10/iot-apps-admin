@@ -11,6 +11,7 @@ import {
   activeAlertCount,
   listEvents,
   unacknowledgedCount,
+  stationName,
 } from '@/lib/api/endpoints';
 import { EmptyState, ErrorState, LoadingState } from '@/components/screen-states';
 import { StatusPill, severityTone } from '@/components/status/status-pill';
@@ -190,7 +191,7 @@ export function AlertsPage() {
             <option value="all">All locations</option>
             {STATIONS.map((s) => (
               <option key={s.id} value={s.id}>
-                {s.name}
+                {stationName(s.id)}
               </option>
             ))}
           </select>

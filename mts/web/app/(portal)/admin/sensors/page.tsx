@@ -1,2 +1,2 @@
-import { SensorsPage } from '@/features/admin/sensors-page';
-export default function Page() { return <SensorsPage />; }
+import { SensorTypesPage } from '@/features/admin/sensor-types-page';
+export default function Page() { return <SensorTypesPage />; }

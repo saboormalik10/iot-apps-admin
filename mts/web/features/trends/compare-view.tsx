@@ -2,7 +2,7 @@
 
 import { useMemo } from 'react';
 import type { ParameterId, Reading } from '@/lib/api/types';
-import { buildSeries, statusFor } from '@/lib/api/endpoints';
+import { buildSeries, stationName, statusFor } from '@/lib/api/endpoints';
 import { ChartFrame } from '@/components/charts/chart-frame';
 import { SeriesChart, type SeriesSpec, type ThresholdMark } from '@/components/charts/series';
 import { fmtDateTime, fmtValue } from '@/lib/format';
@@ -107,7 +107,7 @@ export function CompareView({
         const where = sensor.sensorId.includes('-UP-') ? ' — up' : down ? ' — down' : '';
         out.push({
           key: sensor.sensorId,
-          label: `${station.ordinal}. ${station.name}${where}`,
+          label: `${station.ordinal}. ${stationName(station.id)}${where}`,
           points: buildSeries(parameter, station.id, from, to, count, sensor.sensorId),
           color: colorOf(station.ordinal),
           dashed: down,

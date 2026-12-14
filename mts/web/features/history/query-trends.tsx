@@ -2,7 +2,7 @@
 
 import { useMemo } from 'react';
 import type { LocationId, ParameterId, Reading } from '@/lib/api/types';
-import { PARAMETER_LABELS, PARAMETER_UNITS, buildSeries } from '@/lib/api/endpoints';
+import { PARAMETER_LABELS, PARAMETER_UNITS, buildSeries, stationName } from '@/lib/api/endpoints';
 import { ChartFrame } from '@/components/charts/chart-frame';
 import { SeriesChart, type ThresholdMark } from '@/components/charts/series';
 import { fmtDateTime, fmtDuration, fmtValue } from '@/lib/format';
@@ -86,7 +86,7 @@ export function QueryTrends({
             title={`${PARAMETER_LABELS[c.parameter]} — query period`}
             unit={unit}
             footnote={`${fmtDateTime(from)} → ${fmtDateTime(to)} · ${c.series.length} location${c.series.length === 1 ? '' : 's'}`}
-            rows={c.series.map((s) => ({ label: `${STATIONS_BY_ID[s.locationId].name} (${unit})`, points: s.points }))}
+            rows={c.series.map((s) => ({ label: `${stationName(s.locationId)} (${unit})`, points: s.points }))}
           >
             <SeriesChart
               height={200}
@@ -95,7 +95,7 @@ export function QueryTrends({
               thresholds={thresholdsFor(c.parameter)}
               series={c.series.map((s) => ({
                 key: s.locationId,
-                label: STATIONS_BY_ID[s.locationId].name,
+                label: stationName(s.locationId),
                 points: s.points,
                 parameter: c.parameter,
                 color: c.series.length > 1 ? LOCATION_COLOR[s.locationId] : undefined,
@@ -123,7 +123,7 @@ export function QueryTrends({
                             style={{ background: c.series.length > 1 ? LOCATION_COLOR[s.locationId] : undefined }}
                             aria-hidden
                           />
-                          {STATIONS_BY_ID[s.locationId].name}
+                          {stationName(s.locationId)}
                         </td>
                         <td className="px-2 py-1">{fmtValue(st.min)}</td>
                         <td className="px-2 py-1">{fmtValue(st.mean)}</td>
