@@ -7,8 +7,15 @@ import { createPortal } from 'react-dom';
 import type { Map as MapboxMap, Marker, StyleSpecification } from 'mapbox-gl';
 import type { LocationId, StationLive } from '@/lib/api/types';
 import { DEMO_COORDINATES } from '@/lib/map/demo-coordinates';
-import { LegendBody, MapControls, PinFace, StationCardBody, quickView } from './corridor-map';
-import { pinClick, useCards } from './map-cards';
+import {
+  CARD_W,
+  LegendBody,
+  MapControls,
+  PinFace,
+  StationCardBody,
+  quickView,
+} from './corridor-map';
+import { CardFrame, leaderLine, pinClick, useCardPlaces, useCards, type Box } from './map-cards';
 import { cn } from '@/lib/utils';
 
 /**
@@ -62,15 +69,13 @@ const STYLE_URL: Record<GeoStyle, string | StyleSpecification> = {
 
 const TOKEN = process.env.NEXT_PUBLIC_MAPBOX_TOKEN;
 
-/* The plain map's card: 168 px wide. Its height depends on the readings shown, so
-   it is measured after drawing; this is only the first guess. */
-const CARD_W = 168;
+/* A card's height depends on the readings shown, so it is measured after drawing;
+   this is only the first guess. */
 const CARD_H_GUESS = 100;
 const GAP = 8;
 const STEM = 22;
 
 type Point = { x: number; y: number };
-type Box = { left: number; top: number; w: number; h: number };
 
 export function GeoMap({
   stations,
@@ -97,6 +102,9 @@ export function GeoMap({
   const [, remeasured] = useState(0);
   const [failed, setFailed] = useState(false);
   const cards = useCards();
+  // Street and satellite share their geometry, so a moved card stays put across both.
+  const places = useCardPlaces('geo');
+  const [dragging, setDragging] = useState<{ id: string; box: Box } | null>(null);
   const ids = stations.map((s) => s.location.id);
 
   // Create the map once; the style switch below swaps only the background.
@@ -199,11 +207,23 @@ export function GeoMap({
     );
   }
 
-  const layout = place(
-    stations.filter((s) => cards.isOpen(s.location.id)),
-    points,
-    size,
-    heights.current,
+  const open = stations.filter((s) => cards.isOpen(s.location.id));
+  // A moved card sits where it was put, relative to its pin; the rest are placed around it.
+  const fixed: Record<string, Box> = {};
+  for (const s of open) {
+    const off = places.offset(s.location.id);
+    const pin = points[s.location.id];
+    if (!off || !pin || !size.w) continue;
+    const h = heights.current[s.location.id] ?? CARD_H_GUESS;
+    fixed[s.location.id] = {
+      left: Math.max(0, Math.min(pin.x + off.dx, size.w - CARD_W)),
+      top: Math.max(0, Math.min(pin.y + off.dy, size.h - h)),
+      w: CARD_W,
+      h,
+    };
+  }
+  const layout = place(open, points, size, heights.current, fixed).map((l) =>
+    dragging?.id === l.id ? { ...l, card: dragging.box } : l,
   );
   const online = stations.filter((s) => s.status !== 'offline').length;
 
@@ -235,23 +255,14 @@ export function GeoMap({
           below xl the cards give way to the station list under the map. */}
       <div className="pointer-events-none absolute inset-0 hidden xl:block">
         <svg className="absolute inset-0 h-full w-full" aria-hidden>
-          {layout.map(({ id, pin, card, above }) => {
-            const x2 = Math.min(Math.max(pin.x, card.left + 12), card.left + card.w - 12);
-            const y2 = above ? card.top + card.h : card.top;
-            const y1 = pin.y + (above ? -14 : 14);
+          {layout.map(({ id, pin, card }) => {
+            const { x1, y1, x2, y2 } = leaderLine(pin, card);
             return (
               <g key={id}>
                 {/* A dark line under a light one reads on streets and on photos alike. */}
+                <line x1={x1} y1={y1} x2={x2} y2={y2} stroke="rgb(0 0 0 / 0.45)" strokeWidth={3} />
                 <line
-                  x1={pin.x}
-                  y1={y1}
-                  x2={x2}
-                  y2={y2}
-                  stroke="rgb(0 0 0 / 0.45)"
-                  strokeWidth={3}
-                />
-                <line
-                  x1={pin.x}
+                  x1={x1}
                   y1={y1}
                   x2={x2}
                   y2={y2}
@@ -262,20 +273,30 @@ export function GeoMap({
             );
           })}
         </svg>
-        {layout.map(({ id, station, card }) => (
-          <div
+        {layout.map(({ id, station, card, pin }) => (
+          <CardFrame
             key={id}
-            ref={measure(id)}
-            className="pointer-events-auto absolute"
+            locked={places.isLocked(id)}
+            moved={Boolean(fixed[id])}
+            frameRef={measure(id)}
             style={{ left: card.left, top: card.top, width: CARD_W }}
+            onDrag={(b) => setDragging({ id, box: b })}
+            onDrop={(b) => {
+              places.move(id, { dx: b.left - pin.x, dy: b.top - pin.y });
+              setDragging(null);
+            }}
           >
             <StationCardBody
               station={station}
               showHealth={showHealth}
               onSelect={onSelect}
               onClose={() => cards.close(id)}
+              lock={{
+                locked: places.isLocked(id),
+                onChange: (locked) => places.setLocked(id, locked),
+              }}
             />
-          </div>
+          </CardFrame>
         ))}
       </div>
 
@@ -285,7 +306,11 @@ export function GeoMap({
         </p>
       ) : null}
 
-      <MapControls anyOpen={ids.some(cards.isOpen)} onToggleAll={() => cards.toggleAll(ids)}>
+      <MapControls
+        anyOpen={ids.some(cards.isOpen)}
+        onToggleAll={() => cards.toggleAll(ids)}
+        onReset={places.anyMoved ? places.reset : undefined}
+      >
         <LegendBody online={online} total={stations.length} />
         <p className="mt-1.5 border-t pt-1.5 text-muted-foreground">
           Positions are demo coordinates
@@ -308,10 +333,15 @@ function place(
   points: Record<string, Point>,
   size: { w: number; h: number },
   heights: Record<string, number>,
+  /** Cards the user moved: kept where they are, and the others placed around them. */
+  fixed: Record<string, Box> = {},
 ): { id: LocationId; station: StationLive; pin: Point; card: Box; above: boolean }[] {
   if (!size.w) return [];
   // The open legend, top right: a card beside it must keep its × clear of it.
-  const placed: Box[] = [{ left: size.w - LEGEND.w, top: 0, w: LEGEND.w, h: LEGEND.h }];
+  const placed: Box[] = [
+    { left: size.w - LEGEND.w, top: 0, w: LEGEND.w, h: LEGEND.h },
+    ...Object.values(fixed),
+  ];
   const out: { id: LocationId; station: StationLive; pin: Point; card: Box; above: boolean }[] = [];
   const hits = (b: Box) =>
     placed.some(
@@ -335,6 +365,10 @@ function place(
   for (const s of order) {
     const id = s.location.id;
     const pin = points[id];
+    if (fixed[id]) {
+      out.push({ id, station: s, pin, card: fixed[id], above: fixed[id].top < pin.y });
+      continue;
+    }
     const h = heights[id] ?? CARD_H_GUESS;
     const preferAbove = s.location.map.labelSide === 'above';
     // Every spot worth trying, cheapest first: the plain map's side before the

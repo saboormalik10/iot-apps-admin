@@ -78,6 +78,7 @@ The proposal promises 30 features in scope, and MTS has asked for 7 more (9 Nov 
 | 38 | Trends by parameter: one chart with a line for each station | MTS request | Prototype, System | TRD-05 |
 | 39 | Station set-up: add a station, edit its details, add and change its sensors, including two of the same type | MTS request | Prototype, System | SET-01 to 06 |
 | 40 | Sensor types: define, edit and remove the types a station's sensors are picked from | MTS request | Prototype, System | SET-07, 08 |
+| 41 | Map cards that can be dragged anywhere once unlocked, remembered, and reset | MTS request | Prototype, System | MAP-15 |
 
 **Proven at site acceptance, not in this plan:** sensor accuracy and ranges (§5.1–5.4), the manual staff gauge (§5.2), mast, enclosure and KE+200 clearance (§5.5, §5.7), solar autonomy (§8.6), EMC (§8.5), calibration certificates (§11.1).
 
@@ -107,6 +108,7 @@ The proposal promises 30 features in scope, and MTS has asked for 7 more (9 Nov 
 | MAP-12 | Station quick view | Click a station on any map view; select **Open station page**; Ctrl-click a station | A panel over the map: readings, pumps, last connected, latest alerts; the button opens the station; Ctrl-click opens it in a new tab | Prototype, System | |
 | MAP-13 | Legend and cards | Minimise the legend; close one card with its **×**, then click its pin; click **Hide all cards**; reload; switch view; show all | The legend shrinks to a "Legend" tab; the × closes only that card and its pin brings it back; Hide all cards leaves only the numbered pins; the choices stay after reload and across Plain, Map and Satellite | Prototype, System | |
 | MAP-14 | Battery and signal on demand | Open the map; select **Show station health**; reload | Hidden at first; the button adds Battery and Signal to the table and the map cards; the choice is remembered | Prototype, System | |
+| MAP-15 | Move a card | On Plain, Map and Satellite: try to drag a card; untick **Lock position** and drag it; click it; zoom the map; reload; **Reset positions** | A locked card does not move; unticked, it follows the pointer with a line back to its pin and stays inside the map; a click still opens the quick view; on Map and Satellite it moves with its pin when zooming; after reload it is where it was left and locked again; Reset puts every card back | Prototype, System | |
 
 ### Trends (TRD)
 
@@ -314,7 +316,7 @@ Availability over time (not inoperable more than 12 h in any 6 months, ≤ 24 h 
 
 ## Sign-off
 
-The plan has 122 tests across 17 areas. A release is accepted when every test has run and no Critical or Major defect is open.
+The plan has 123 tests across 17 areas. A release is accepted when every test has run and no Critical or Major defect is open.
 
 ### Before testing starts
 

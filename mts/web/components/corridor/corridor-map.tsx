@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { useEffect, useRef, useState } from 'react';
 import type { StationLive } from '@/lib/api/types';
 import { fmtInt, fmtRelative, fmtSigned, fmtValue } from '@/lib/format';
 import { cn } from '@/lib/utils';
@@ -11,7 +12,19 @@ import { THRESHOLDS } from '@/lib/mock/seed/thresholds';
 import { Wrench } from 'lucide-react';
 import { MapLegend } from './map-legend';
 import { forCard, shortTag } from '@/features/station/reading-card';
-import { CardClose, CardsToggle, pinClick, useCards, type Cards } from './map-cards';
+import {
+  CardClose,
+  CardFrame,
+  CardLock,
+  CardsToggle,
+  ResetPlaces,
+  leaderLine,
+  pinClick,
+  useCardPlaces,
+  useCards,
+  type Box,
+  type Cards,
+} from './map-cards';
 
 /**
  * The corridor, drawn as a schematic.
@@ -45,6 +58,9 @@ import { CardClose, CardsToggle, pinClick, useCards, type Cards } from './map-ca
  * cannot tell amber from green.
  */
 
+/** A reading card's width on every map view. */
+export const CARD_W = 168;
+
 const VB_W = 100;
 const VB_H = 100;
 
@@ -67,9 +83,45 @@ export function CorridorMap({
 }) {
   const online = stations.filter((s) => s.status !== 'offline').length;
   const cards = useCards();
+  const places = useCardPlaces('plain');
   const ids = stations.map((s) => s.location.id);
+  // The map's size in pixels: a moved card is placed, and its line drawn, from it.
+  const frame = useRef<HTMLDivElement>(null);
+  const [size, setSize] = useState({ w: 0, h: 0 });
+  useEffect(() => {
+    const el = frame.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setSize({ w: el.clientWidth, h: el.clientHeight }));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const heights = useRef<Record<string, number>>({});
+  const [dragging, setDragging] = useState<{ id: string; box: Box } | null>(null);
+  const pinAt = (s: StationLive) => ({
+    x: (s.location.map.x / 100) * size.w,
+    y: (s.location.map.y / 100) * size.h,
+  });
+  /** Where a moved card sits now, kept inside the map; undefined if it was never moved. */
+  const movedBox = (s: StationLive): Box | undefined => {
+    const id = s.location.id;
+    if (dragging?.id === id) return dragging.box;
+    const off = places.offset(id);
+    if (!off || !size.w) return undefined;
+    const pin = pinAt(s);
+    const h = heights.current[id] ?? 100;
+    return {
+      left: Math.max(0, Math.min(pin.x + off.dx, size.w - CARD_W)),
+      top: Math.max(0, Math.min(pin.y + off.dy, size.h - h)),
+      w: CARD_W,
+      h,
+    };
+  };
+  const open = stations.filter((s) => cards.isOpen(s.location.id));
   return (
-    <div className={cn('relative w-full overflow-hidden rounded-lg border bg-muted/40', className)}>
+    <div
+      ref={frame}
+      className={cn('relative w-full overflow-hidden rounded-lg border bg-muted/40', className)}
+    >
       <svg
         viewBox={`0 0 ${VB_W} ${VB_H}`}
         preserveAspectRatio="none"
@@ -102,11 +154,37 @@ export function CorridorMap({
         Southwest corridor — Marrickville to Belmore
       </p>
 
+      {/* A moved card's line back to its pin, under the pins and the cards. */}
+      <svg
+        className="pointer-events-none absolute inset-0 hidden h-full w-full xl:block"
+        aria-hidden
+      >
+        {open.map((s) => {
+          const box = movedBox(s);
+          if (!box) return null;
+          const l = leaderLine(pinAt(s), box);
+          return (
+            <line
+              key={s.location.id}
+              {...l}
+              stroke="hsl(var(--muted-foreground))"
+              strokeWidth={1}
+              strokeDasharray="3 2"
+            />
+          );
+        })}
+      </svg>
+
       {/* The pins. Every one carries its number at every width, which is what makes
           the schematic readable on a phone, where the cards move to the list. */}
       {stations.map((s) => (
         <div key={s.location.id} className="contents">
-          <StationPin station={s} onSelect={onSelect} cards={cards} />
+          <StationPin
+            station={s}
+            onSelect={onSelect}
+            cards={cards}
+            stem={cards.isOpen(s.location.id) && !movedBox(s)}
+          />
         </div>
       ))}
 
@@ -114,20 +192,55 @@ export function CorridorMap({
           not room for seven of them without overlap, so the map keeps the numbered
           pins and the cards become the list underneath. */}
       <div className="pointer-events-none absolute inset-0 hidden xl:block">
-        {stations
-          .filter((s) => cards.isOpen(s.location.id))
-          .map((s) => (
-            <StationCard
-              key={s.location.id}
-              station={s}
-              showHealth={showHealth}
-              onSelect={onSelect}
-              onClose={() => cards.close(s.location.id)}
-            />
-          ))}
+        {open.map((s) => {
+          const id = s.location.id;
+          const { x, y, labelSide } = s.location.map;
+          const box = movedBox(s);
+          const pin = pinAt(s);
+          return (
+            <CardFrame
+              key={id}
+              locked={places.isLocked(id)}
+              moved={Boolean(box)}
+              frameRef={(el) => {
+                if (el?.offsetHeight) heights.current[id] = el.offsetHeight;
+              }}
+              style={
+                box
+                  ? { left: box.left, top: box.top, width: CARD_W }
+                  : {
+                      left: `${x}%`,
+                      top: `${y}%`,
+                      width: CARD_W,
+                      transform: `translate(-50%, ${labelSide === 'above' ? 'calc(-100% - 22px)' : '22px'})`,
+                    }
+              }
+              onDrag={(b) => setDragging({ id, box: b })}
+              onDrop={(b) => {
+                places.move(id, { dx: b.left - pin.x, dy: b.top - pin.y });
+                setDragging(null);
+              }}
+            >
+              <StationCardBody
+                station={s}
+                showHealth={showHealth}
+                onSelect={onSelect}
+                onClose={() => cards.close(id)}
+                lock={{
+                  locked: places.isLocked(id),
+                  onChange: (locked) => places.setLocked(id, locked),
+                }}
+              />
+            </CardFrame>
+          );
+        })}
       </div>
 
-      <MapControls anyOpen={ids.some(cards.isOpen)} onToggleAll={() => cards.toggleAll(ids)}>
+      <MapControls
+        anyOpen={ids.some(cards.isOpen)}
+        onToggleAll={() => cards.toggleAll(ids)}
+        onReset={places.anyMoved ? places.reset : undefined}
+      >
         <LegendBody online={online} total={stations.length} />
       </MapControls>
     </div>
@@ -195,13 +308,15 @@ function StationPin({
   station,
   onSelect,
   cards,
+  stem,
 }: {
   station: StationLive;
   onSelect?: Select;
   cards: Cards;
+  /** The short line to a card in its usual place; a moved card has a line of its own. */
+  stem: boolean;
 }) {
   const { x, y, labelSide } = station.location.map;
-  const stem = cards.isOpen(station.location.id);
   return (
     <Link
       href={`/stations/${station.location.id}`}
@@ -226,49 +341,21 @@ function StationPin({
   );
 }
 
-function StationCard({
-  station,
-  showHealth,
-  onSelect,
-  onClose,
-}: {
-  station: StationLive;
-  showHealth: boolean;
-  onSelect?: Select;
-  onClose: () => void;
-}) {
-  const { x, y, labelSide } = station.location.map;
-  return (
-    <div
-      className="pointer-events-auto absolute w-[168px]"
-      style={{
-        left: `${x}%`,
-        top: `${y}%`,
-        transform: `translate(-50%, ${labelSide === 'above' ? 'calc(-100% - 22px)' : '22px'})`,
-      }}
-    >
-      <StationCardBody
-        station={station}
-        showHealth={showHealth}
-        onSelect={onSelect}
-        onClose={onClose}
-      />
-    </div>
-  );
-}
-
 /** The reading card itself — the same on the plain, map and satellite views. */
 export function StationCardBody({
   station,
   showHealth,
   onSelect,
   onClose,
+  lock,
 }: {
   station: StationLive;
   showHealth: boolean;
   onSelect?: Select;
   /** The card's ×, on the map views (client, 11 Nov 2026). */
   onClose?: () => void;
+  /** The "Lock position" box: untick to drag the card (client, 28 Dec 2026). */
+  lock?: { locked: boolean; onChange: (locked: boolean) => void };
 }) {
   const tone = stationTone(station.status);
   /* The order the client's Figure 6 lists them in, and never more than four
@@ -281,12 +368,18 @@ export function StationCardBody({
   );
 
   return (
-    <div className="relative">
+    <div
+      className={cn(
+        'relative rounded-md border bg-card/95 shadow-sm backdrop-blur-sm transition-shadow hover:shadow-md',
+        lock && !lock.locked && 'border-primary shadow-md ring-2 ring-primary/30',
+      )}
+    >
       {onClose ? <CardClose name={station.location.name} onClose={onClose} /> : null}
       <Link
         href={`/stations/${station.location.id}`}
         onClick={quickView(station, onSelect)}
-        className="block rounded-md border bg-card/95 p-2 shadow-sm backdrop-blur-sm transition-shadow hover:shadow-md focus-visible:ring-2 focus-visible:ring-ring"
+        draggable={false}
+        className="block rounded-md p-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
         <div className="mb-1 flex items-start justify-between gap-1">
           {/* Wrapping, not truncating: "Marrickville–Dulwich Hill" was an ellipsis
@@ -340,6 +433,9 @@ export function StationCardBody({
           {fmtRelative(station.updatedAt, station.updatedAt + 30_000)}
         </p>
       </Link>
+      {lock ? (
+        <CardLock name={station.location.name} locked={lock.locked} onChange={lock.onChange} />
+      ) : null}
     </div>
   );
 }
@@ -349,14 +445,18 @@ export function StationCardBody({
 export function MapControls({
   anyOpen,
   onToggleAll,
+  onReset,
   children,
 }: {
   anyOpen: boolean;
   onToggleAll: () => void;
+  /** Present once a card has been moved. */
+  onReset?: () => void;
   children: React.ReactNode;
 }) {
   return (
     <div className="absolute right-3 top-3 z-10 hidden items-start gap-2 xl:flex">
+      {onReset ? <ResetPlaces onReset={onReset} /> : null}
       <CardsToggle anyOpen={anyOpen} onToggle={onToggleAll} />
       <MapLegend>{children}</MapLegend>
     </div>
