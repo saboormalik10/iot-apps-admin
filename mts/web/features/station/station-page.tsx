@@ -1,5 +1,7 @@
 'use client';
 
+import { inScope } from '@/lib/mock/store';
+import { P, may } from '@/lib/permissions';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { ChevronLeft, Wrench } from 'lucide-react';
@@ -39,6 +41,7 @@ export function StationPage({ id }: { id: LocationId }) {
   const [pump, setPump] = useState<PumpStationLive | null>(null);
   const [maintenance, setMaint] = useState<MaintenanceState | null>(null);
   const [error, setError] = useState(false);
+  const allowed = inScope(id);
 
   const load = () => {
     getStation(id)
@@ -54,6 +57,13 @@ export function StationPage({ id }: { id: LocationId }) {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(load, [id, revision, Math.floor(now / 60_000)]);
 
+  if (!allowed)
+    return (
+      <ErrorState
+        title="Not in your station access"
+        body="Your account can only see some stations. Ask an administrator if you need this one."
+      />
+    );
   if (error) return <ErrorState onRetry={load} />;
   if (!station || !now) return <LoadingState label="Loading the station…" />;
 
@@ -166,9 +176,11 @@ export function StationPage({ id }: { id: LocationId }) {
               </span>
             )}
           </p>
-          <Button size="sm" variant="outline" onClick={toggleMaintenance}>
-            {maintenance.on ? 'End maintenance mode' : 'Start maintenance mode'}
-          </Button>
+          {may(P.maintenance) ? (
+            <Button size="sm" variant="outline" onClick={toggleMaintenance}>
+              {maintenance.on ? 'End maintenance mode' : 'Start maintenance mode'}
+            </Button>
+          ) : null}
         </div>
       ) : null}
 

@@ -1,5 +1,6 @@
 'use client';
 
+import { P, may } from '@/lib/permissions';
 import { CheckCircle2, MinusCircle, RotateCw } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { Annotation, EventDelivery } from '@/lib/api/types';
@@ -115,6 +116,7 @@ export function Annotations({ eventId }: { eventId: string }) {
           ))
         )}
       </ol>
+      {may(P.acknowledge) ? (
       <form
         className="flex flex-col gap-2 border-t p-3 sm:flex-row sm:items-end"
         onSubmit={async (e) => {
@@ -140,6 +142,7 @@ export function Annotations({ eventId }: { eventId: string }) {
           {busy ? 'Saving…' : 'Add note'}
         </Button>
       </form>
+      ) : null}
     </section>
   );
 }

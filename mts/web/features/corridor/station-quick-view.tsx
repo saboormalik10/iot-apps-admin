@@ -63,6 +63,7 @@ export function StationQuickView({ station, now, onClose }: { station: StationLi
                     <dt className="min-w-0">
                       {PARAMETER_LABELS[r.parameter]}
                       {sensorTag(station.readings, r) ? ` (${sensorTag(station.readings, r)})` : ''}
+                      {r.commissioning ? <span className="ml-1 text-xs font-medium text-sev-info-strong">new, not in service yet</span> : null}
                       {r.thresholdLabel ? <span className="block text-[11px] text-muted-foreground">{r.thresholdLabel}</span> : null}
                     </dt>
                     <dd

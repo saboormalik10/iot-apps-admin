@@ -6,6 +6,7 @@ import type { ReactNode } from 'react';
 import { cn } from '@/lib/utils';
 import { useActing } from '@/lib/use-data';
 import { SHOW_EXTRAS } from '@/lib/extras';
+import { mayOpenAdmin } from '@/lib/permissions';
 
 /**
  * Administration is a group of related screens, not one screen with tabs — the
@@ -42,8 +43,21 @@ const PROPOSAL_TABS: Record<string, { title: string; intro?: string }> = {
 export function AdminShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const { isSuperUser } = useActing();
-  const tabs = TABS.filter((t) =>
-    SHOW_EXTRAS ? !t.superOnly || isSuperUser : t.href in PROPOSAL_TABS,
+  const tabs = TABS.filter(
+    (t) => (SHOW_EXTRAS ? !t.superOnly || isSuperUser : t.href in PROPOSAL_TABS) && mayOpenAdmin(t.href),
+  );
+  const allowedHere = mayOpenAdmin(pathname);
+  const body = allowedHere ? (
+    children
+  ) : (
+    <div className="rounded-lg border bg-card p-6 text-sm">
+      <p className="font-medium">Your role cannot open this screen.</p>
+      <p className="mt-1 text-muted-foreground">
+        {tabs.length
+          ? 'Choose one of the screens above, or ask an administrator for access.'
+          : 'Administration needs a role that manages users, alert rules or recipients. Ask an administrator.'}
+      </p>
+    </div>
   );
   if (!SHOW_EXTRAS) {
     const here = Object.entries(PROPOSAL_TABS).find(([href]) => pathname.startsWith(href))?.[1];
@@ -70,7 +84,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
             );
           })}
         </nav>
-        {children}
+        {body}
       </div>
     );
   }
@@ -109,7 +123,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
       <h2 className="sr-only">
         {TABS.find((t) => pathname.startsWith(t.href))?.label ?? 'Administration'}
       </h2>
-      {children}
+      {body}
     </div>
   );
 }

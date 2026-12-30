@@ -1,5 +1,7 @@
 'use client';
 
+import { P, may } from '@/lib/permissions';
+import { scopedStations } from '@/lib/mock/store';
 import { SHOW_EXTRAS } from '@/lib/extras';
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
@@ -20,7 +22,6 @@ import { AlertAnalytics } from './alert-analytics';
 import { useDemoClock } from '@/lib/demo-clock';
 import { useDataRevision } from '@/lib/use-data';
 import { fmtDateTime, fmtTime, sydneyMidnight } from '@/lib/format';
-import { STATIONS } from '@/lib/mock/seed/stations';
 import { cn } from '@/lib/utils';
 
 /**
@@ -112,17 +113,21 @@ export function AlertsPage() {
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={unack === 0}
-            onClick={() => acknowledgeAll().then(load)}
-          >
-            <Check className="h-4 w-4" /> Mark all acknowledged
-          </Button>
-          <Button variant="outline" size="sm" onClick={() => exportCsv(events ?? [])}>
-            <Download className="h-4 w-4" /> Export CSV
-          </Button>
+          {may(P.acknowledge) ? (
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={unack === 0}
+              onClick={() => acknowledgeAll().then(load)}
+            >
+              <Check className="h-4 w-4" /> Mark all acknowledged
+            </Button>
+          ) : null}
+          {may(P.export) ? (
+            <Button variant="outline" size="sm" onClick={() => exportCsv(events ?? [])}>
+              <Download className="h-4 w-4" /> Export CSV
+            </Button>
+          ) : null}
         </div>
       </div>
 
@@ -189,7 +194,7 @@ export function AlertsPage() {
             aria-label="Location"
           >
             <option value="all">All locations</option>
-            {STATIONS.map((s) => (
+            {scopedStations().map((s) => (
               <option key={s.id} value={s.id}>
                 {stationName(s.id)}
               </option>
@@ -270,7 +275,7 @@ export function AlertsPage() {
                       <span className="tabular whitespace-nowrap text-sev-normal-strong">
                         ✓ ack {initials(e.acknowledgement.by)} {fmtTime(e.acknowledgement.at)}
                       </span>
-                    ) : (
+                    ) : may(P.acknowledge) ? (
                       <Button
                         size="sm"
                         variant="outline"
@@ -278,6 +283,8 @@ export function AlertsPage() {
                       >
                         Acknowledge
                       </Button>
+                    ) : (
+                      <span className="whitespace-nowrap text-xs text-muted-foreground">Not acknowledged</span>
                     )}
                   </div>
                 </div>

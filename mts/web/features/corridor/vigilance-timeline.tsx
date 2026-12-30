@@ -23,18 +23,23 @@ export function VigilanceTimeline({ rules, now }: { rules: VigilanceRule[]; now:
     );
   }
   const from = Math.min(...starts) - H;
-  const ends = rules.map((r) => (r.state === 'breached' ? now + r.vigilanceHours * H : r.endsAt ?? now));
+  const ends = rules.map((r) =>
+    r.state === 'breached' ? now + r.vigilanceHours * H : (r.endsAt ?? now),
+  );
   const to = Math.max(now + 2 * H, ...ends) + H;
   const span = to - from;
   const x = (t: number) => `${((Math.max(from, Math.min(to, t)) - from) / span) * 100}%`;
-  const w = (a: number, b: number) => `${(Math.max(0, Math.min(to, b) - Math.max(from, a)) / span) * 100}%`;
+  const w = (a: number, b: number) =>
+    `${(Math.max(0, Math.min(to, b) - Math.max(from, a)) / span) * 100}%`;
   const step = span > 48 * H ? 12 * H : span > 20 * H ? 6 * H : 2 * H;
   // Ticks on the Sydney clock face — midnight, midday — with the date at midnight.
   const ticks = wallClockTicks(from + 1, to - 1, step / 60_000);
 
   return (
     <div className="mt-3 border-t pt-3">
-      <p className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Vigilance timeline</p>
+      <p className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+        Vigilance timeline
+      </p>
       <div className="space-y-1.5">
         {rules.map((r) => (
           <div key={r.id} className="grid grid-cols-[4.5rem_1fr] items-center gap-2">
@@ -56,13 +61,25 @@ export function VigilanceTimeline({ rules, now }: { rules: VigilanceRule[]; now:
               ) : r.belowAt !== undefined && r.endsAt !== undefined ? (
                 <span
                   className="absolute inset-y-0 rounded-sm bg-sev-warning"
-                  style={{ left: x(r.belowAt), width: w(r.belowAt, r.endsAt), opacity: r.state === 'clear' ? 0.45 : 1 }}
+                  style={{
+                    left: x(r.belowAt),
+                    width: w(r.belowAt, r.endsAt),
+                    opacity: r.state === 'clear' ? 0.45 : 1,
+                  }}
                   title={`Vigilance ${fmtTime(r.belowAt)} → ${fmtDateTime(r.endsAt)}`}
                 />
               ) : null}
-              <span className="absolute -inset-y-1 w-px bg-foreground/70" style={{ left: x(now) }} aria-hidden />
+              <span
+                className="absolute -inset-y-1 w-px bg-foreground/70"
+                style={{ left: x(now) }}
+                aria-hidden
+              />
               {r.clearedAt ? (
-                <span className="absolute -top-0.5 text-[10px] text-sev-normal-strong" style={{ left: x(r.clearedAt) }} title="All-clear issued">
+                <span
+                  className="absolute -top-0.5 text-[10px] text-sev-normal-strong"
+                  style={{ left: x(r.clearedAt) }}
+                  title="All-clear issued"
+                >
                   ✓
                 </span>
               ) : null}
@@ -73,7 +90,11 @@ export function VigilanceTimeline({ rules, now }: { rules: VigilanceRule[]; now:
           <span />
           <div className="relative h-4 text-[10px] text-muted-foreground">
             {ticks.map((t) => (
-              <span key={t} className="tabular absolute -translate-x-1/2 whitespace-nowrap" style={{ left: x(t) }}>
+              <span
+                key={t}
+                className="tabular absolute -translate-x-1/2 whitespace-nowrap"
+                style={{ left: x(t) }}
+              >
                 {sydneyMidnight(t) === t ? fmtDay(t) : fmtTime(t)}
               </span>
             ))}
@@ -88,7 +109,11 @@ export function VigilanceTimeline({ rules, now }: { rules: VigilanceRule[]; now:
           <span className="h-2 w-3 rounded-sm bg-sev-warning" aria-hidden /> vigilance
         </li>
         <li className="flex items-center gap-1">
-          <span className="h-2 w-3 rounded-sm border border-dashed border-sev-warning" aria-hidden /> vigilance still to come
+          <span
+            className="h-2 w-3 rounded-sm border border-dashed border-sev-warning"
+            aria-hidden
+          />{' '}
+          vigilance still to come
         </li>
         <li>✓ all-clear · | now</li>
       </ul>

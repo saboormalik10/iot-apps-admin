@@ -7,7 +7,7 @@ import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import type { LiveReading, StationLive } from '@/lib/api/types';
 import { listStations, maintenanceNow } from '@/lib/api/endpoints';
-import { CorridorMap } from '@/components/corridor/corridor-map';
+import { CorridorMap, NewTag } from '@/components/corridor/corridor-map';
 import { GeoMap } from '@/components/corridor/geo-map';
 import { StationQuickView } from './station-quick-view';
 import { ExceedancePanel } from './exceedance-panel';
@@ -191,6 +191,7 @@ export function CorridorPage() {
                   <dt className="truncate text-muted-foreground">
                     {label(r.parameter)}
                     {shortTag(s.readings, r)}
+                    {r.commissioning ? <NewTag /> : null}
                   </dt>
                   <dd
                     className={cn(
@@ -348,6 +349,7 @@ function Cell({ readings, signed }: { readings: LiveReading[]; signed?: boolean 
         >
           {value(r.parameter, r.value, signed)}
           {r.status === 'alert' ? ' ▲' : ''}
+          {r.commissioning ? <NewTag /> : null}
           {readings.length > 1 ? <span className="sr-only"> {r.name}</span> : null}
         </span>
       ))}

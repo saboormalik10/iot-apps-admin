@@ -11,7 +11,8 @@ import { Label } from '@/components/ui/label';
 const ERRORS: Record<string, string> = {
   credentials: 'That email and password do not match. Check them and try again.',
   human: 'The security check did not pass. Try it again.',
-  config: 'Sign-in is not configured on this server: set SITE_EMAIL and SITE_PASSWORD.',
+  suspended: 'This account is suspended. Ask an administrator to reinstate it.',
+  server: 'Sign-in is not available right now. Try again in a minute.',
 };
 
 /**
@@ -22,12 +23,18 @@ export function LoginForm() {
   const params = useSearchParams();
   const [human, setHuman] = useState(false);
   const signedOut = params.get('signed-out') === '1';
+  const idle = params.get('idle') === '1';
   const error = params.get('error');
   const next = params.get('next') ?? '/';
 
   return (
     <form method="post" action="/api/login" className="space-y-3">
       <input type="hidden" name="next" value={next} />
+      {idle && !error ? (
+        <p role="status" className="rounded-md border border-sev-warning/40 bg-sev-warning-tint p-2 text-sm text-sev-warning-strong">
+          You were signed out because the portal was idle for 15 minutes. Sign in again to continue.
+        </p>
+      ) : null}
       {signedOut && !error ? (
         <p role="status" className="rounded-md border border-sev-normal/40 bg-sev-normal-tint p-2 text-sm text-sev-normal-strong">
           You have signed out. Sign in again to continue.
@@ -59,11 +66,6 @@ export function LoginForm() {
       <Button type="submit" className="w-full" disabled={!human}>
         {human ? 'Sign in' : 'Complete the check to sign in'}
       </Button>
-      <p className="text-center text-xs">
-        <Link href="/locked" className="text-muted-foreground hover:underline">
-          See the lockout screen
-        </Link>
-      </p>
     </form>
   );
 }

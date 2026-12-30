@@ -89,6 +89,8 @@ export interface SensorFit {
   unit: Unit;
   /** What it is called now (Admin → Stations → Edit). Set on a live station. */
   name?: string;
+  /** Added on the station's edit page, not yet put in service. */
+  commissioning?: boolean;
 }
 
 export interface StationLocation {
@@ -125,6 +127,11 @@ export interface LiveReading {
   sensorId: string;
   /** The sensor's name — what tells two of the same sensor apart. */
   name: string;
+  /**
+   * Added but not yet put in service: shown at once, marked new, and never judged
+   * against a limit — it raises no alert and leaves the station's status alone.
+   */
+  commissioning?: boolean;
   value: number | null;
   unit: Unit;
   status: ReadingStatus;
@@ -542,6 +549,23 @@ export interface Role {
 
 export type UserStatus = 'active' | 'suspended' | 'invited';
 
+/** The person signed in, as /api/me returns them. */
+export interface SignedInUser {
+  id: string;
+  name: string;
+  email: string;
+  initials: string;
+  phone?: string;
+  roles: RoleId[];
+  stationAccess: 'all' | LocationId[];
+  mfa: { enabled: boolean; required: boolean };
+  /** How they want to be told about alerts. */
+  notify?: NotifyPrefs;
+  /** What their roles allow, in the words Admin → Roles uses. */
+  permissions: string[];
+  idleMinutes: number;
+}
+
 export interface User {
   id: string;
   name: string;
@@ -557,6 +581,10 @@ export interface User {
   /** §8.4: taken on the add-user form. Used for SMS in the client's PDF. */
   mobile?: string;
   notify?: NotifyPrefs;
+  /** Locked after five wrong passwords, until this time (ms). */
+  lockedUntil?: number;
+  /** Their authenticator-app sign-in: set up, and whether an administrator requires it. */
+  mfa?: { enabled: boolean; required: boolean };
 }
 
 /** §8.4 "notification preferences": which channels, for which severities. */

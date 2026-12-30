@@ -1,5 +1,6 @@
 'use client';
 
+import { P, may } from '@/lib/permissions';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { ChevronLeft, Printer } from 'lucide-react';
@@ -101,8 +102,10 @@ export function EventPage({ id }: { id: string }) {
             </p>
           ) : event.autoCleared ? (
             <p className="text-sm text-sev-cleared-strong">Cleared automatically — no acknowledgement required.</p>
-          ) : (
+          ) : may(P.acknowledge) ? (
             <Button onClick={() => acknowledgeEvent(event.id).then(load)}>Acknowledge this alert</Button>
+          ) : (
+            <p className="text-sm text-muted-foreground">Not acknowledged yet. Your role cannot acknowledge alerts.</p>
           )}
           <Button variant="outline" asChild>
             <Link href={`/stations/${event.locationId}`}>Open the station</Link>

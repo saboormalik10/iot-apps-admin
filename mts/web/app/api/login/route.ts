@@ -1,11 +1,17 @@
 import { NextResponse, type NextRequest } from 'next/server';
-import { SESSION_COOKIE, SESSION_MAX_AGE, safeEqual, safeNext, sessionToken, siteAccounts } from '@/lib/gate';
+import { SESSION_COOKIE, safeNext } from '@/lib/session-token';
+import { audit } from '@/lib/server/audit';
+import { LOCK_AFTER, LOCK_MINUTES, cookieOptions, createSession } from '@/lib/server/auth';
+import { db } from '@/lib/server/db';
+import { checkPassword } from '@/lib/server/password';
+import type { UserDoc } from '@/lib/server/types';
 
 /**
  * Sign in. A plain form post, so it works before any script has loaded.
  *
- * Order matters: the Cloudflare check is verified first (when a secret key is
- * configured), so a bot never gets as far as having a password compared.
+ * Order: the Cloudflare check first (a bot never gets as far as a password
+ * compare), then the lock, then the password. Five wrong passwords in a row lock
+ * the account for 15 minutes, and every failure and lock is in the audit trail.
  */
 export async function POST(req: NextRequest) {
   const form = await req.formData();
@@ -13,37 +19,70 @@ export async function POST(req: NextRequest) {
   const password = String(form.get('password') ?? '');
   const next = safeNext(String(form.get('next') ?? '/'));
   const remember = form.get('remember') === 'on';
-  const accounts = siteAccounts();
 
-  const fail = async (error: string) => {
-    // Slow every failure down; there is no lockout counter to keep without a database.
-    await new Promise((r) => setTimeout(r, 900));
+  const back = (error: string) => {
     const q = new URLSearchParams({ error });
     if (next !== '/') q.set('next', next);
     if (email) q.set('email', email);
     return seeOther(`/login?${q}`);
   };
+  const slow = () => new Promise((r) => setTimeout(r, 600));
 
-  if (accounts.length === 0) return fail('config');
-  if (!(await humanCheck(String(form.get('cf-turnstile-response') ?? ''), req))) return fail('human');
+  if (!(await humanCheck(String(form.get('cf-turnstile-response') ?? ''), req))) return back('human');
 
-  // Every account is compared, so a wrong guess takes as long whichever it was meant for.
-  const given = await sessionToken(email, password);
-  let token: string | undefined;
-  for (const a of accounts) {
-    const t = await sessionToken(a.email, a.password);
-    if (safeEqual(given, t)) token = t;
+  let users;
+  try {
+    users = (await db()).collection<UserDoc>('users');
+  } catch (e) {
+    console.error('[mts login] database', e);
+    return back('server');
   }
-  if (!token) return fail('credentials');
+  const user = email ? await users.findOne({ email, status: { $ne: 'removed' } }) : null;
 
-  const res = seeOther(next);
-  res.cookies.set(SESSION_COOKIE, token, {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === 'production',
-    sameSite: 'lax',
-    path: '/',
-    ...(remember ? { maxAge: SESSION_MAX_AGE } : {}),
-  });
+  if (user?.lockedUntil && user.lockedUntil.getTime() > Date.now())
+    return seeOther(`/locked?until=${user.lockedUntil.getTime()}`);
+
+  const ok = await checkPassword(password, user?.passwordHash);
+  if (!user || !ok) {
+    await slow();
+    if (user) {
+      const failed = (user.failedLogins ?? 0) + 1;
+      const lock = failed >= LOCK_AFTER;
+      const lockedUntil = new Date(Date.now() + LOCK_MINUTES * 60_000);
+      await users.updateOne(
+        { _id: user._id },
+        { $set: lock ? { failedLogins: 0, lockedUntil } : { failedLogins: failed } },
+      );
+      await audit({
+        actorId: user._id,
+        actor: user.name,
+        action: lock ? 'Account locked' : 'Sign-in failed',
+        detail: lock
+          ? `${LOCK_AFTER} wrong passwords in a row — locked for ${LOCK_MINUTES} minutes`
+          : `Wrong password (${failed} of ${LOCK_AFTER})`,
+        category: 'auth',
+      });
+      if (lock) return seeOther(`/locked?until=${lockedUntil.getTime()}`);
+    }
+    return back('credentials');
+  }
+  if (user.status === 'suspended') return back('suspended');
+  if (user.status !== 'active') return back('credentials');
+
+  await users.updateOne(
+    { _id: user._id },
+    { $set: { failedLogins: 0, lastLoginAt: new Date() }, $unset: { lockedUntil: '' } },
+  );
+  const { token, maxAge } = await createSession(user, remember);
+  await audit({ actorId: user._id, actor: user.name, action: 'Signed in', detail: user.email, category: 'auth' });
+
+  const to = user.mfa.enabled || user.mfa.required
+    ? `/mfa?next=${encodeURIComponent(next)}`
+    : user.mustChangePassword
+      ? `/set-password?next=${encodeURIComponent(next)}`
+      : next;
+  const res = seeOther(to);
+  res.cookies.set(SESSION_COOKIE, token, cookieOptions(maxAge));
   return res;
 }
 

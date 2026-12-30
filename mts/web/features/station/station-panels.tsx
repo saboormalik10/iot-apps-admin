@@ -172,9 +172,38 @@ const otherColor = (i: number) => [SERIES[1], SERIES[4], SERIES[3]][(i - 1) % 3]
 /** A second sensor's line: the same colour, dashed; from the third, a colour of its own. */
 const lineStyle = (i: number) => (i < 2 ? { dashed: i === 1 } : { color: otherColor(i) });
 
-/** The sensor's name over its numbers — only where there is another to tell it from. */
-function SensorName({ show, children }: { show: boolean; children: ReactNode }) {
-  return show ? <h3 className="mb-1 text-sm font-medium">{children}</h3> : null;
+/**
+ * The sensor's name over its numbers — where there is another to tell it from, or
+ * where it is new and not yet in service.
+ */
+function SensorName({
+  show,
+  commissioning,
+  children,
+}: {
+  show: boolean;
+  commissioning?: boolean;
+  children: ReactNode;
+}) {
+  if (!show && !commissioning) return null;
+  return (
+    <h3 className="mb-1 flex flex-wrap items-center gap-2 text-sm font-medium">
+      {children}
+      {commissioning ? <NewBadge /> : null}
+    </h3>
+  );
+}
+
+/** A sensor just added: its reading is shown, but it raises no alert yet. */
+function NewBadge() {
+  return (
+    <span
+      className="rounded-full bg-sev-info-tint px-2 py-0.5 text-[11px] font-medium text-sev-info-strong"
+      title="Commissioning: shown for checking. It raises no alert until it is put in service."
+    >
+      New · not in service yet
+    </span>
+  );
 }
 
 // ── 1. what is wrong, and is the station healthy ────────────────────────────
@@ -345,7 +374,8 @@ export function FloodPanel({ station, now }: { station: StationLive; now: number
       float: fl[i] as LiveReading | undefined,
     }));
   });
-  const named = (r: LiveReading, what: string) => namedLabel(station.readings, r, what);
+  const named = (r: LiveReading, what: string) =>
+    namedLabel(station.readings, r, what) + (r.commissioning ? ' · new, not in service yet' : '');
   const markers = events
     .filter((e) => MARK[e.id])
     .map((e) => ({
@@ -487,7 +517,9 @@ export function RainPanel({ station, now }: { station: StationLive; now: number 
           const totals = rainTotalsNow(station.location.id, g.sensorId);
           return (
             <div key={g.sensorId} className="min-w-0">
-              <SensorName show={two}>{g.name}</SensorName>
+              <SensorName show={two} commissioning={g.commissioning}>
+                {g.name}
+              </SensorName>
               <div className="flex flex-wrap items-start gap-x-8 gap-y-3">
                 <Figure
                   label="Rainfall, last hour"
@@ -575,6 +607,7 @@ export function WindPanel({ station, now }: { station: StationLive; now: number 
     return {
       id,
       name: winds.find((r) => r.sensorId === id)!.name,
+      commissioning: winds.find((r) => r.sensorId === id)!.commissioning,
       mean: at('wind_mean'),
       gust: at('wind_gust'),
       dir: at('wind_dir'),
@@ -613,9 +646,11 @@ export function WindPanel({ station, now }: { station: StationLive; now: number 
   return (
     <Panel id="wind" title="Wind" tone={worst(winds)}>
       <div className="space-y-4">
-        {sensors.map(({ id, name, mean, gust, dir }) => (
+        {sensors.map(({ id, name, commissioning, mean, gust, dir }) => (
           <div key={id}>
-            <SensorName show={two}>{name}</SensorName>
+            <SensorName show={two} commissioning={commissioning}>
+              {name}
+            </SensorName>
             <div className="flex flex-wrap items-start gap-x-8 gap-y-3">
               {mean ? (
                 <Figure
@@ -686,6 +721,7 @@ export function WeatherPanel({ station, now }: { station: StationLive; now: numb
     return {
       id,
       name: readings.find((r) => r.sensorId === id)!.name,
+      commissioning: readings.find((r) => r.sensorId === id)!.commissioning,
       temp: at('temperature'),
       rh: at('humidity'),
       pres: at('pressure'),
@@ -721,9 +757,11 @@ export function WeatherPanel({ station, now }: { station: StationLive; now: numb
   return (
     <Panel id="weather" title="Weather" tone={worst(readings)}>
       <div className="space-y-4">
-        {sensors.map(({ id, name, temp, rh, pres }) => (
+        {sensors.map(({ id, name, commissioning, temp, rh, pres }) => (
           <div key={id}>
-            <SensorName show={two}>{name}</SensorName>
+            <SensorName show={two} commissioning={commissioning}>
+              {name}
+            </SensorName>
             <div className="flex flex-wrap items-start gap-x-8 gap-y-3">
               {temp ? (
                 <Figure

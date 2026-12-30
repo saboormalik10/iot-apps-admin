@@ -15,6 +15,8 @@ import { OTHER_ORG_USERS, USERS } from './seed/people';
 import { ORGANISATIONS, RIGHT_LABELS } from './seed/orgs';
 import { STATIONS } from './seed/stations';
 import { getStore, mutate } from './store';
+import { commit } from '@/lib/api/client';
+import { newClientId, type OverlayOp } from '@/lib/state/overlay';
 import { SHOW_EXTRAS } from '@/lib/extras';
 
 /**
@@ -55,7 +57,11 @@ export function organisationNow(id: string): Organization | undefined {
 
 /** May the person signed in do this, in this organisation (MTS by default)? */
 export function can(right: OrgRight, orgId = 'mts'): boolean {
-  // The proposal has one MTS Administrator with full control; the per-organisation rights are an extra.
+  // The proposal: what a person may change comes from their roles (Admin → Roles).
+  // Adding users, stations and sensors is the Administrator's "Manage users and roles".
+  // The per-organisation rights are an extra on top.
+  const me = getStore().me;
+  if (me && !me.permissions.includes('Manage users and roles')) return false;
   if (!SHOW_EXTRAS || actingAs() === 'super-user') return true;
   return Boolean(organisationNow(orgId)?.rights[right].on);
 }
@@ -157,7 +163,8 @@ function measuresOf(
   ].filter(Boolean) as StationMeasure[];
 }
 
-function stationRecordsNow(): StationRecord[] {
+/** Every station as it stands now: seeded, edited and added. */
+export function stationRecordsNow(): StationRecord[] {
   const seeded: StationRecord[] = STATIONS.map((s) => ({
     id: s.id,
     orgId: 'mts',
@@ -189,25 +196,32 @@ export async function listStationRecords(orgId: string | 'all' = 'all'): Promise
 export async function addStation(input: StationInput): Promise<string> {
   const org = organisationNow(input.orgId);
   const ordinal = stationRecordsNow().filter((s) => s.orgId === input.orgId).length + 1;
-  const id = `st-added-${getStore().addedStations.length + 1}`;
-  mutate((s) =>
-    s.addedStations.push({
-      ...input,
-      id,
-      orgName: org?.name ?? input.orgId,
-      ordinal,
-      status: 'commissioning',
-      createdAt: now(),
-      createdBy: actingUser().name,
-      added: true,
-    }),
+  const id = newClientId('st');
+  // The server sets the number, the organisation and who added it.
+  await commit(
+    [
+      {
+        kind: 'addedStation',
+        id,
+        value: {
+          ...input,
+          id,
+          orgName: org?.name ?? input.orgId,
+          ordinal,
+          status: 'commissioning',
+          createdAt: now(),
+          createdBy: actingUser().name,
+          added: true,
+        },
+      },
+    ],
+    {
+      action: 'Station added',
+      detail: `${input.name} (Location ${ordinal}) — ${org?.name ?? input.orgId}, logger ${input.loggerId}. Commissioning.`,
+      category: 'station',
+    },
   );
-  recordAudit(
-    'Station added',
-    `${input.name} (Location ${ordinal}) — ${org?.name ?? input.orgId}, logger ${input.loggerId}. Commissioning.`,
-    'station',
-  );
-  return settle(id, 240);
+  return id;
 }
 
 /** Saves a station's details (Admin → Stations → Edit) and says in the audit trail what changed. */
@@ -228,17 +242,21 @@ export async function updateStation(id: string, patch: StationPatch): Promise<vo
     before.loggerId !== patch.loggerId
       ? instrumentsNow().filter((i) => i.locationId === id && i.loggerId === before.loggerId)
       : [];
-  mutate((s) => {
-    s.stationEdits.set(id, patch);
-    // Its sensors are wired to the logger, so they follow it.
-    for (const i of moved)
-      s.instrumentEdits.set(i.sensorId, {
-        ...(s.instrumentEdits.get(i.sensorId) ?? {}),
-        loggerId: patch.loggerId,
-      });
-  });
-  recordAudit('Station edited', `${before.name} — ${changes.join('; ')}`, 'station');
-  return settle(undefined, 200);
+  const edits = getStore().instrumentEdits;
+  await commit(
+    [
+      { kind: 'stationEdit', id, value: patch },
+      // Its sensors are wired to the logger, so they follow it.
+      ...moved.map(
+        (i): OverlayOp => ({
+          kind: 'instrumentEdit',
+          id: i.sensorId,
+          value: { ...(edits.get(i.sensorId) ?? {}), loggerId: patch.loggerId },
+        }),
+      ),
+    ],
+    { action: 'Station edited', detail: `${before.name} — ${changes.join('; ')}`, category: 'station' },
+  );
 }
 
 // ── recipient groups (Admin → Recipients) ───────────────────────────────────
@@ -264,26 +282,21 @@ export interface RecipientGroupInput {
 export async function saveRecipientGroup(input: RecipientGroupInput): Promise<string> {
   const store = getStore();
   const existing = input.id ? store.recipientGroups.find((g) => g.id === input.id) : undefined;
-  const id = existing?.id ?? `grp-${input.label.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${store.recipientGroups.length + 1}`;
+  const id = existing?.id ?? newClientId('grp');
   const group: RecipientGroup = { id, label: input.label, description: input.description, memberIds: input.memberIds, channels: input.channels };
-  mutate((s) => {
-    const i = s.recipientGroups.findIndex((g) => g.id === id);
-    if (i >= 0) s.recipientGroups[i] = group;
-    else s.recipientGroups.push(group);
+  await commit([{ kind: 'recipientGroup', id, value: group }], {
+    action: existing ? 'Recipient group edited' : 'Recipient group added',
+    detail: `${input.label} — ${input.memberIds.length} member${input.memberIds.length === 1 ? '' : 's'} · ${input.channels.join(', ')}`,
+    category: 'recipients',
   });
-  recordAudit(
-    existing ? 'Recipient group edited' : 'Recipient group added',
-    `${input.label} — ${input.memberIds.length} member${input.memberIds.length === 1 ? '' : 's'} · ${input.channels.join(', ')}`,
-    'recipients',
-  );
-  return settle(id, 220);
+  return id;
 }
 
 export async function removeRecipientGroup(id: string): Promise<void> {
   const group = getStore().recipientGroups.find((g) => g.id === id);
-  mutate((s) => {
-    s.recipientGroups = s.recipientGroups.filter((g) => g.id !== id);
+  await commit([{ kind: 'recipientGroup', id, deleted: true }], {
+    action: 'Recipient group removed',
+    detail: group?.label ?? id,
+    category: 'recipients',
   });
-  recordAudit('Recipient group removed', group?.label ?? id, 'recipients');
-  return settle(undefined, 220);
 }

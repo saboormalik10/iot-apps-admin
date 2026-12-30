@@ -1,5 +1,5 @@
 import type { AlertEvent, AlertRule, Annotation, AuditEntry, ControlMode, Organization, OrgRight, OrgRightState, PumpState, Role, RoleId, RuleVersion, StationRecord, User } from '@/lib/api/types';
-import { STATIONS_BY_ID } from './seed/stations';
+import { STATIONS, STATIONS_BY_ID } from './seed/stations';
 import { RECIPIENT_GROUPS } from './seed/people';
 import { SENSOR_TYPES } from './seed/sensor-types';
 
@@ -25,7 +25,7 @@ export interface PumpRuntime {
   lastCommand?: { action: 'start' | 'stop'; at: number; by: string };
 }
 
-interface Store {
+export interface Store {
   acknowledged: Map<string, { by: string; at: number }>;
   injectedEvents: AlertEvent[];
   pumps: Map<string, PumpRuntime>;
@@ -33,6 +33,8 @@ interface Store {
   ruleEdits: Map<string, Record<string, unknown>>;
   /** Rules added in this session, so "New rule" is a real control, not a stub. */
   addedRules: AlertRule[];
+  /** The person signed in (from /api/me); until it loads, screens fall back to the demo user. */
+  me: import('@/lib/api/types').SignedInUser | null;
   /** Who the prototype is signed in as — the demo dock's "view as". */
   actingAs: 'org-admin' | 'super-user';
   /** Organisations the Super User created in this session. */
@@ -68,6 +70,13 @@ interface Store {
   viewerRoles: RoleId[] | null;
   /** Bumped on every mutation so React Query can be invalidated cheaply. */
   revision: number;
+  /** The saved changes have been loaded from the server (lib/api/sync.ts). */
+  hydrated: boolean;
+}
+
+/** A store as it starts: the seeded data, nothing changed yet. */
+export function freshStore(): Store {
+  return initial();
 }
 
 function initial(): Store {
@@ -82,6 +91,7 @@ function initial(): Store {
     ruleEdits: new Map(),
     addedRules: [],
     ruleVersions: [],
+    me: null,
     actingAs: 'org-admin',
     addedOrgs: [],
     orgRightEdits: new Map(),
@@ -100,6 +110,7 @@ function initial(): Store {
     removedUsers: new Set(),
     viewerRoles: null,
     revision: 0,
+    hydrated: false,
   };
 }
 
@@ -128,6 +139,21 @@ export function mutate(fn: (s: Store) => void): void {
   listeners.forEach((l) => l());
 }
 
+/**
+ * Runs `fn` against another store. Synchronous on purpose: nothing else can run
+ * in between, so the server can check a change with the very read functions the
+ * screens use (lib/server/state.ts) without disturbing anything.
+ */
+export function withStore<T>(other: Store, fn: () => T): T {
+  const prev = store;
+  store = other;
+  try {
+    return fn();
+  } finally {
+    store = prev;
+  }
+}
+
 export function resetStore(): void {
   store = initial();
   listeners.forEach((l) => l());
@@ -138,6 +164,17 @@ export function getRevision(): number {
 }
 
 /** A location's name as it stands now — renamed or added under Admin → Stations, or as seeded. */
+/** True when the signed-in person may see this station (Admin → Users → Station access). */
+export function inScope(id: string): boolean {
+  const access = getStore().me?.stationAccess;
+  return !access || access === 'all' || access.includes(id as never);
+}
+
+/** The stations the signed-in person may see, in corridor order. */
+export function scopedStations(): typeof STATIONS {
+  return STATIONS.filter((s) => inScope(s.id));
+}
+
 export function stationName(id: string): string {
   return getStore().stationEdits.get(id)?.name ?? STATIONS_BY_ID[id as keyof typeof STATIONS_BY_ID]?.name ?? getStore().addedStations.find((s) => s.id === id)?.name ?? id;
 }

@@ -1,5 +1,6 @@
 'use client';
 
+import { scopedStations } from '@/lib/mock/store';
 import { useEffect, useState } from 'react';
 import type { ExceedanceBand } from '@/lib/api/types';
 import { corridorExceedance } from '@/lib/api/endpoints';
@@ -18,7 +19,9 @@ export function ExceedancePanel() {
      chart differently from everything around it; the full history, with its
      own date controls, is the History screen. */
   const hours = 24;
-  const [data, setData] = useState<{ from: number; to: number; bands: ExceedanceBand[] } | null>(null);
+  const [data, setData] = useState<{ from: number; to: number; bands: ExceedanceBand[] } | null>(
+    null,
+  );
   const fiveMin = Math.floor(now / 300_000);
 
   useEffect(() => {
@@ -27,7 +30,7 @@ export function ExceedancePanel() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fiveMin, revision]);
 
-  const rows = STATIONS.map((s) => ({ id: s.id, label: `${s.ordinal}. ${s.name}` }));
+  const rows = scopedStations().map((s) => ({ id: s.id, label: `${s.ordinal}. ${s.name}` }));
   const name = (id: string) => STATIONS.find((s) => s.id === id)?.name ?? id;
 
   return (

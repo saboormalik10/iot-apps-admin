@@ -33,7 +33,13 @@ interface Point {
 
 const F = THRESHOLDS.flood;
 
-export function FloodPointsPanel({ stations, minuteKey }: { stations: StationLive[]; minuteKey: number }) {
+export function FloodPointsPanel({
+  stations,
+  minuteKey,
+}: {
+  stations: StationLive[];
+  minuteKey: number;
+}) {
   const { ref, tip, bind } = useHoverTip();
 
   const points: Point[] = useMemo(() => {
@@ -41,21 +47,47 @@ export function FloodPointsPanel({ stations, minuteKey }: { stations: StationLiv
     for (const s of stations) {
       const sensors = s.location.sensors.filter((x) => x.parameter === 'water_level');
       for (const sensor of sensors) {
-        const reading = s.readings.find((r) => r.parameter === 'water_level' && r.sensorId === sensor.sensorId);
+        const reading = s.readings.find(
+          (r) => r.parameter === 'water_level' && r.sensorId === sensor.sensorId,
+        );
         const now = s.updatedAt;
-        const day = buildSeries('water_level', s.location.id, now - 24 * 3_600_000, now, 288, sensor.sensorId);
-        const peak = day.reduce<Point['peak']>((m, p) => (p.v !== null && (!m || p.v > m.v) ? { t: p.t, v: p.v } : m), null);
-        const recent = buildSeries('water_level', s.location.id, now - 10 * 60_000, now, 10, sensor.sensorId);
+        const day = buildSeries(
+          'water_level',
+          s.location.id,
+          now - 24 * 3_600_000,
+          now,
+          288,
+          sensor.sensorId,
+        );
+        const peak = day.reduce<Point['peak']>(
+          (m, p) => (p.v !== null && (!m || p.v > m.v) ? { t: p.t, v: p.v } : m),
+          null,
+        );
+        const recent = buildSeries(
+          'water_level',
+          s.location.id,
+          now - 10 * 60_000,
+          now,
+          10,
+          sensor.sensorId,
+        );
         const a = recent[0]?.v;
         const b = recent[recent.length - 1]?.v;
-        const tunnel = sensor.sensorId.includes('-UP-') ? ' — up' : sensor.sensorId.includes('-DN-') ? ' — down' : '';
+        const tunnel = sensor.sensorId.includes('-UP-')
+          ? ' — up'
+          : sensor.sensorId.includes('-DN-')
+            ? ' — down'
+            : '';
         out.push({
           key: sensor.sensorId,
           locationId: s.location.id,
           label: `${s.location.ordinal}. ${s.location.name.replace(' (tunnel)', '')}${tunnel}`,
           level: reading?.value ?? null,
           peak,
-          rateMmHr: a === null || a === undefined || b === null || b === undefined ? null : Math.round((b - a) * 6),
+          rateMmHr:
+            a === null || a === undefined || b === null || b === undefined
+              ? null
+              : Math.round((b - a) * 6),
           pumps: Boolean(s.location.pumpStation),
         });
       }
@@ -68,8 +100,18 @@ export function FloodPointsPanel({ stations, minuteKey }: { stations: StationLiv
   const max = Math.max(250, ...points.map((p) => Math.max(p.level ?? 0, p.peak?.v ?? 0) + 10));
   const x = (v: number) => `${(Math.max(0, Math.min(v, max)) / max) * 100}%`;
   const lines = [
-    { v: F.standingWaterMm, label: `+${F.standingWaterMm}`, title: 'standing water', strong: false },
-    { v: F.railFootMm, label: `+${F.railFootMm}`, title: 'rail foot — block the line', strong: true },
+    {
+      v: F.standingWaterMm,
+      label: `+${F.standingWaterMm}`,
+      title: 'standing water',
+      strong: false,
+    },
+    {
+      v: F.railFootMm,
+      label: `+${F.railFootMm}`,
+      title: 'rail foot — block the line',
+      strong: true,
+    },
   ];
 
   return (
@@ -96,7 +138,11 @@ export function FloodPointsPanel({ stations, minuteKey }: { stations: StationLiv
           <span />
           <div className="relative h-4">
             {lines.map((l) => (
-              <span key={l.v} className="tabular absolute -translate-x-1/2 whitespace-nowrap" style={{ left: x(l.v) }}>
+              <span
+                key={l.v}
+                className="tabular absolute -translate-x-1/2 whitespace-nowrap"
+                style={{ left: x(l.v) }}
+              >
                 {l.label}
               </span>
             ))}
@@ -108,8 +154,21 @@ export function FloodPointsPanel({ stations, minuteKey }: { stations: StationLiv
           {points.map((p) => {
             const st = p.level === null ? 'offline' : statusFor('water_level', p.level);
             const color =
-              st === 'alert' ? 'bg-sev-alert' : st === 'warning' ? 'bg-sev-warning' : st === 'offline' ? 'bg-sev-offline' : 'bg-sev-normal';
-            const Rate = p.rateMmHr === null ? null : p.rateMmHr >= 6 ? ArrowUp : p.rateMmHr <= -6 ? ArrowDown : ArrowRight;
+              st === 'alert'
+                ? 'bg-sev-alert'
+                : st === 'warning'
+                  ? 'bg-sev-warning'
+                  : st === 'offline'
+                    ? 'bg-sev-offline'
+                    : 'bg-sev-normal';
+            const Rate =
+              p.rateMmHr === null
+                ? null
+                : p.rateMmHr >= 6
+                  ? ArrowUp
+                  : p.rateMmHr <= -6
+                    ? ArrowDown
+                    : ArrowRight;
             return (
               <li
                 key={p.key}
@@ -117,46 +176,105 @@ export function FloodPointsPanel({ stations, minuteKey }: { stations: StationLiv
                 {...bind(
                   <>
                     <p className="mb-1 font-semibold">{p.label}</p>
-                    <TipRow value={p.level === null ? '–' : `${fmtSigned(p.level)} mm`} label={p.level === null ? 'radar not reporting' : `now · ${st}`} />
-                    {p.peak ? <TipRow value={`${fmtSigned(p.peak.v)} mm`} label={`peak 24 h · ${fmtTime(p.peak.t)}`} /> : null}
-                    {p.rateMmHr !== null ? <TipRow value={`${p.rateMmHr > 0 ? '+' : ''}${p.rateMmHr} mm/hr`} label="last 10 min" /> : null}
-                    <TipRow value={`+${F.railFootMm - Math.max(0, p.level ?? 0)} mm`} label="to the rail foot" />
+                    <TipRow
+                      value={p.level === null ? '–' : `${fmtSigned(p.level)} mm`}
+                      label={p.level === null ? 'radar not reporting' : `now · ${st}`}
+                    />
+                    {p.peak ? (
+                      <TipRow
+                        value={`${fmtSigned(p.peak.v)} mm`}
+                        label={`peak 24 h · ${fmtTime(p.peak.t)}`}
+                      />
+                    ) : null}
+                    {p.rateMmHr !== null ? (
+                      <TipRow
+                        value={`${p.rateMmHr > 0 ? '+' : ''}${p.rateMmHr} mm/hr`}
+                        label="last 10 min"
+                      />
+                    ) : null}
+                    <TipRow
+                      value={`+${F.railFootMm - Math.max(0, p.level ?? 0)} mm`}
+                      label="to the rail foot"
+                    />
                   </>,
                 )}
               >
-                <Link href={`/stations/${p.locationId}`} className="truncate text-xs hover:text-primary hover:underline">
+                <Link
+                  href={`/stations/${p.locationId}`}
+                  className="truncate text-xs hover:text-primary hover:underline"
+                >
                   {p.label}
                 </Link>
                 <div className="relative h-5 overflow-hidden rounded bg-muted/60">
                   {/* the zones, quietly: approaching, standing water, over the rail */}
-                  <span className="absolute inset-y-0 bg-band-warning/70" style={{ left: x(F.approachMm), width: `calc(${x(F.standingWaterMm)} - ${x(F.approachMm)})` }} />
-                  <span className="absolute inset-y-0 bg-band-alert/70" style={{ left: x(F.standingWaterMm), width: `calc(${x(F.railFootMm)} - ${x(F.standingWaterMm)})` }} />
-                  <span className="absolute inset-y-0 right-0 bg-sev-alert/25" style={{ left: x(F.railFootMm) }} />
+                  <span
+                    className="absolute inset-y-0 bg-band-warning/70"
+                    style={{
+                      left: x(F.approachMm),
+                      width: `calc(${x(F.standingWaterMm)} - ${x(F.approachMm)})`,
+                    }}
+                  />
+                  <span
+                    className="absolute inset-y-0 bg-band-alert/70"
+                    style={{
+                      left: x(F.standingWaterMm),
+                      width: `calc(${x(F.railFootMm)} - ${x(F.standingWaterMm)})`,
+                    }}
+                  />
+                  <span
+                    className="absolute inset-y-0 right-0 bg-sev-alert/25"
+                    style={{ left: x(F.railFootMm) }}
+                  />
                   {/* the bar: level now */}
                   {p.level !== null ? (
-                    <span className={cn('absolute left-0 top-1/2 h-2.5 -translate-y-1/2 rounded-r-sm', color)} style={{ width: x(Math.max(1, p.level)) }} />
+                    <span
+                      className={cn(
+                        'absolute left-0 top-1/2 h-2.5 -translate-y-1/2 rounded-r-sm',
+                        color,
+                      )}
+                      style={{ width: x(Math.max(1, p.level)) }}
+                    />
                   ) : (
-                    <span className="absolute inset-0 flex items-center px-2 text-[10px] italic text-muted-foreground">radar not reporting — float switch live</span>
+                    <span className="absolute inset-0 flex items-center px-2 text-[10px] italic text-muted-foreground">
+                      radar not reporting — float switch live
+                    </span>
                   )}
                   {/* peak in 24 h */}
-                  {p.peak ? <span className="absolute inset-y-0.5 w-0.5 rounded bg-foreground/70" style={{ left: x(p.peak.v) }} /> : null}
+                  {p.peak ? (
+                    <span
+                      className="absolute inset-y-0.5 w-0.5 rounded bg-foreground/70"
+                      style={{ left: x(p.peak.v) }}
+                    />
+                  ) : null}
                   {/* the lines through every row */}
                   {lines.map((l) => (
                     <span
                       key={l.v}
-                      className={cn('absolute inset-y-0 border-l border-dashed', l.strong ? 'border-threshold' : 'border-threshold-soft')}
+                      className={cn(
+                        'absolute inset-y-0 border-l border-dashed',
+                        l.strong ? 'border-threshold' : 'border-threshold-soft',
+                      )}
                       style={{ left: x(l.v) }}
                     />
                   ))}
                   {p.pumps ? (
-                    <span className="absolute inset-y-0 border-l border-dotted border-foreground/50" style={{ left: x(F.pumpStartMm) }} title={`pump start +${F.pumpStartMm}`} />
+                    <span
+                      className="absolute inset-y-0 border-l border-dotted border-foreground/50"
+                      style={{ left: x(F.pumpStartMm) }}
+                      title={`pump start +${F.pumpStartMm}`}
+                    />
                   ) : null}
                 </div>
                 <span className="tabular flex items-center justify-end gap-0.5 text-xs font-medium">
                   {p.level === null ? '–' : fmtSigned(p.level)}
                   {Rate ? (
                     <Rate
-                      className={cn('h-3.5 w-3.5', p.rateMmHr! >= F.rateOfRiseMmHr ? 'text-sev-alert-strong' : 'text-muted-foreground')}
+                      className={cn(
+                        'h-3.5 w-3.5',
+                        p.rateMmHr! >= F.rateOfRiseMmHr
+                          ? 'text-sev-alert-strong'
+                          : 'text-muted-foreground',
+                      )}
                       aria-label={`${p.rateMmHr} mm/hr`}
                     />
                   ) : null}
@@ -168,19 +286,23 @@ export function FloodPointsPanel({ stations, minuteKey }: { stations: StationLiv
 
         <ul className="mt-3 flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
           <li className="flex items-center gap-1">
-            <span className="h-2.5 w-3.5 rounded-sm bg-band-warning" aria-hidden /> approaching (+{F.approachMm})
+            <span className="h-2.5 w-3.5 rounded-sm bg-band-warning" aria-hidden /> approaching (+
+            {F.approachMm})
           </li>
           <li className="flex items-center gap-1">
-            <span className="h-2.5 w-3.5 rounded-sm bg-band-alert" aria-hidden /> standing water (+{F.standingWaterMm}) — verify
+            <span className="h-2.5 w-3.5 rounded-sm bg-band-alert" aria-hidden /> standing water (+
+            {F.standingWaterMm}) — verify
           </li>
           <li className="flex items-center gap-1">
-            <span className="h-2.5 w-3.5 rounded-sm bg-sev-alert/40" aria-hidden /> over the rail foot (+{F.railFootMm}) — block the line
+            <span className="h-2.5 w-3.5 rounded-sm bg-sev-alert/40" aria-hidden /> over the rail
+            foot (+{F.railFootMm}) — block the line
           </li>
           <li className="flex items-center gap-1">
             <span className="h-3 w-0.5 rounded bg-foreground/70" aria-hidden /> peak 24 h
           </li>
           <li className="flex items-center gap-1">
-            <span className="h-3 border-l border-dotted border-foreground/60" aria-hidden /> pump start (Marrickville)
+            <span className="h-3 border-l border-dotted border-foreground/60" aria-hidden /> pump
+            start (Marrickville)
           </li>
         </ul>
         <HoverTip tip={tip} width={520} />

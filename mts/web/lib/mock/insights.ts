@@ -40,8 +40,7 @@ import {
 import { hash, rngFrom } from './generate/rng';
 import { simulatePumps } from './generate/pump-sim';
 import { TALLY_STEP, rainGrid, tallyAt } from './generate/tallies';
-import { PARAMETER_LABELS, allEvents, recordAudit, statusFor } from './api';
-import { DEMO_USER } from './seed/people';
+import { PARAMETER_LABELS, allEvents, statusFor } from './api';
 import { ALERT_RULES } from './seed/rules';
 import { INSTRUMENT_CATALOG, kindOf, seededSensorName } from './seed/sensor-types';
 import { STATIONS, STATIONS_BY_ID } from './seed/stations';
@@ -54,7 +53,9 @@ import {
   WORK_ORDERS,
 } from './seed/incidents';
 import { TERMINAL_FOR } from './seed/wiring';
-import { getStore, mutate, stationName } from './store';
+import { getStore, stationName } from './store';
+import { commit } from '@/lib/api/client';
+import { newClientId } from '@/lib/state/overlay';
 import { SHOW_EXTRAS } from '@/lib/extras';
 
 /**
@@ -641,21 +642,12 @@ export async function listAnnotations(eventId: string): Promise<Annotation[]> {
 
 export async function addAnnotation(eventId: string, text: string): Promise<void> {
   const e = allEvents().find((x) => x.id === eventId);
-  recordAudit(
-    'Note added',
-    `${e?.locationName ?? eventId} — “${text.length > 70 ? text.slice(0, 68) + '…' : text}”`,
-    'alert',
-  );
-  mutate((s) =>
-    s.annotations.push({
-      id: `n-${s.annotations.length + 1}`,
-      eventId,
-      by: DEMO_USER.name,
-      at: now(),
-      text,
-    }),
-  );
-  return settle(undefined, 150);
+  const id = newClientId('n');
+  await commit([{ kind: 'annotation', id, value: { id, eventId, by: '', at: now(), text } }], {
+    action: 'Note added',
+    detail: `${e?.locationName ?? eventId} — “${text.length > 70 ? text.slice(0, 68) + '…' : text}”`,
+    category: 'alert',
+  });
 }
 
 // ── availability, §9 ─────────────────────────────────────────────────────────
@@ -1310,18 +1302,20 @@ export async function setMaintenance(
   on: boolean,
   reason?: string,
 ): Promise<void> {
-  recordAudit(
-    on ? 'Maintenance mode on' : 'Maintenance mode off',
-    `${STATIONS_BY_ID[locationId].name}${on && reason ? ` — ${reason}` : ''}`,
-    'maintenance',
+  await commit(
+    [
+      {
+        kind: 'maintenance',
+        id: locationId,
+        value: on ? { by: '', since: now(), reason: reason ?? 'Planned work on site' } : null,
+      },
+    ],
+    {
+      action: on ? 'Maintenance mode on' : 'Maintenance mode off',
+      detail: `${stationName(locationId)}${on && reason ? ` — ${reason}` : ''}`,
+      category: 'maintenance',
+    },
   );
-  mutate((s) =>
-    s.maintenance.set(
-      locationId,
-      on ? { by: DEMO_USER.name, since: now(), reason: reason ?? 'Planned work on site' } : null,
-    ),
-  );
-  return settle(undefined, 150);
 }
 
 // ── data pipeline, §4.1 / §8.2 / §8.5 ────────────────────────────────────────
@@ -1471,28 +1465,33 @@ export async function addInstrument(input: InstrumentInput): Promise<void> {
   const second = instrumentsNow().some(
     (i) => i.loggerId === input.loggerId && i.kind === type.kind && i.status !== 'decommissioned',
   );
-  mutate((s) =>
-    s.addedInstruments.push({
-      ...input,
-      name,
-      locationName: where,
-      typeName: type.name,
-      kind: type.kind,
-      model: type.model,
-      terminal: second
-        ? 'to be assigned'
-        : (TERMINAL_FOR[INSTRUMENT_CATALOG[type.kind].parameter]?.terminal ?? '—'),
-      installedAt: now(),
-      status: 'commissioning',
-      added: true,
-    }),
+  await commit(
+    [
+      {
+        kind: 'addedInstrument',
+        id: input.sensorId,
+        value: {
+          ...input,
+          name,
+          locationName: where,
+          typeName: type.name,
+          kind: type.kind,
+          model: type.model,
+          terminal: second
+            ? 'to be assigned'
+            : (TERMINAL_FOR[INSTRUMENT_CATALOG[type.kind].parameter]?.terminal ?? '—'),
+          installedAt: now(),
+          status: 'commissioning',
+          added: true,
+        },
+      },
+    ],
+    {
+      action: 'Sensor added',
+      detail: `${input.sensorId} — ${name} at ${where} (${input.loggerId}), serial ${input.serial}. Commissioning.`,
+      category: 'maintenance',
+    },
   );
-  recordAudit(
-    'Sensor added',
-    `${input.sensorId} — ${name} at ${where} (${input.loggerId}), serial ${input.serial}. Commissioning.`,
-    'maintenance',
-  );
-  return settle(undefined, 220);
 }
 
 export async function updateInstrument(
@@ -1501,9 +1500,11 @@ export async function updateInstrument(
   action: string,
   detail: string,
 ): Promise<void> {
-  mutate((s) =>
-    s.instrumentEdits.set(sensorId, { ...(s.instrumentEdits.get(sensorId) ?? {}), ...patch }),
-  );
-  recordAudit(action, `${sensorId} — ${detail}`, 'maintenance');
-  return settle(undefined, 180);
+  // The whole of the sensor's changes is saved, so the record stands on its own.
+  const merged = { ...(getStore().instrumentEdits.get(sensorId) ?? {}), ...patch };
+  await commit([{ kind: 'instrumentEdit', id: sensorId, value: merged }], {
+    action,
+    detail: `${sensorId} — ${detail}`,
+    category: 'maintenance',
+  });
 }

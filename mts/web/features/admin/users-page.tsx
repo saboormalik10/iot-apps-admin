@@ -5,15 +5,17 @@ import { useCallback, useEffect, useState } from 'react';
 import { Search, Trash2, UserPlus } from 'lucide-react';
 import type { ChannelId, NotifyPrefs, Organization, RoleId, Severity, User } from '@/lib/api/types';
 import {
-  DEMO_USER,
+  actingUser,
   createUser,
   listOrganisations,
   listUsers,
   removeUser,
   setUserStatus,
   updateUser,
+  userAction,
   stationName,
 } from '@/lib/api/endpoints';
+import { fmtTime } from '@/lib/format';
 import { LoadingState } from '@/components/screen-states';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -43,6 +45,10 @@ import { RightNotice } from '@/components/admin/right-notice';
  * account and its audit history and only blocks sign-in — somebody leaving must
  * never erase the record of what they did.
  */
+
+/** A custom role (Admin → Roles) shows its own name, in a neutral colour. */
+const roleName = (r: RoleId) => ROLES_BY_ID[r]?.name ?? String(r).replace(/^custom-/, 'Custom ');
+const CUSTOM_ROLE_STYLE = 'bg-muted text-foreground ring-border';
 
 const ROLE_STYLE: Record<RoleId, string> = {
   'super-user': 'bg-header text-header-foreground ring-header/40',
@@ -83,7 +89,7 @@ export function UsersPage() {
       !q ||
       u.name.toLowerCase().includes(q.toLowerCase()) ||
       u.email.toLowerCase().includes(q.toLowerCase()) ||
-      u.roles.some((r) => ROLES_BY_ID[r].name.toLowerCase().includes(q.toLowerCase()));
+      u.roles.some((r) => roleName(r).toLowerCase().includes(q.toLowerCase()));
     return (
       matchesQ &&
       (role === 'all' || u.roles.includes(role)) &&
@@ -198,10 +204,10 @@ export function UsersPage() {
                     key={r}
                     className={cn(
                       'rounded-full px-2 py-0.5 text-[11px] font-medium ring-1 ring-inset',
-                      ROLE_STYLE[r],
+                      ROLE_STYLE[r] ?? CUSTOM_ROLE_STYLE,
                     )}
                   >
-                    {ROLES_BY_ID[r].name}
+                    {roleName(r)}
                   </span>
                 ))}
               </div>
@@ -220,7 +226,7 @@ export function UsersPage() {
                 <Button
                   size="sm"
                   variant="outline"
-                  disabled={u.id === DEMO_USER.id}
+                  disabled={u.id === actingUser().id}
                   onClick={() =>
                     setConfirming({
                       user: u,
@@ -233,7 +239,7 @@ export function UsersPage() {
                 <Button
                   size="sm"
                   variant="outline"
-                  disabled={u.id === DEMO_USER.id}
+                  disabled={u.id === actingUser().id}
                   onClick={() => setConfirming({ user: u, action: 'remove' })}
                 >
                   Remove
@@ -290,10 +296,10 @@ export function UsersPage() {
                           key={r}
                           className={cn(
                             'rounded-full px-2 py-0.5 text-[11px] font-medium ring-1 ring-inset',
-                            ROLE_STYLE[r],
+                            ROLE_STYLE[r] ?? CUSTOM_ROLE_STYLE,
                           )}
                         >
-                          {ROLES_BY_ID[r].name}
+                          {roleName(r)}
                         </span>
                       ))}
                     </div>
@@ -325,6 +331,16 @@ export function UsersPage() {
                       />
                       {u.status[0].toUpperCase() + u.status.slice(1)}
                     </span>
+                    {u.lockedUntil ? (
+                      <span className="mt-1 block text-[11px] font-medium text-sev-alert-strong">
+                        Locked until {fmtTime(u.lockedUntil)}
+                      </span>
+                    ) : null}
+                    {u.mfa?.enabled || u.mfa?.required ? (
+                      <span className="mt-1 block text-[11px] text-muted-foreground">
+                        MFA {u.mfa.enabled ? 'on' : 'required, not set up yet'}
+                      </span>
+                    ) : null}
                   </td>
                   <td className="tabular px-3 py-2 text-muted-foreground">
                     {u.lastLogin ? fmtRelative(u.lastLogin, now) : '–'}
@@ -350,9 +366,11 @@ export function UsersPage() {
                           mistake the UI should let anyone make. */}
                       <button
                         className="text-muted-foreground hover:text-sev-alert disabled:cursor-not-allowed disabled:opacity-40"
-                        disabled={u.id === DEMO_USER.id}
+                        disabled={u.id === actingUser().id}
                         title={
-                          u.id === DEMO_USER.id ? 'You cannot suspend your own account' : undefined
+                          u.id === actingUser().id
+                            ? 'You cannot suspend your own account'
+                            : undefined
                         }
                         onClick={() =>
                           setConfirming({
@@ -365,14 +383,30 @@ export function UsersPage() {
                       </button>
                       <button
                         className="inline-flex items-center gap-1 text-muted-foreground hover:text-sev-alert disabled:cursor-not-allowed disabled:opacity-40"
-                        disabled={u.id === DEMO_USER.id}
+                        disabled={u.id === actingUser().id}
                         title={
-                          u.id === DEMO_USER.id ? 'You cannot remove your own account' : undefined
+                          u.id === actingUser().id
+                            ? 'You cannot remove your own account'
+                            : undefined
                         }
                         onClick={() => setConfirming({ user: u, action: 'remove' })}
                       >
                         <Trash2 className="h-3.5 w-3.5" /> Remove
                       </button>
+                      {u.status === 'invited' ? (
+                        <QuickAction
+                          user={u}
+                          action="resend-invite"
+                          label="Resend invite"
+                          done={load}
+                        />
+                      ) : null}
+                      {u.lockedUntil ? (
+                        <QuickAction user={u} action="unlock" label="Unlock" done={load} />
+                      ) : null}
+                      {u.mfa?.enabled ? (
+                        <QuickAction user={u} action="reset-mfa" label="Reset MFA" done={load} />
+                      ) : null}
                     </div>
                   </td>
                 </tr>
@@ -450,6 +484,7 @@ function UserDialog({
   const [channels, setChannels] = useState<ChannelId[]>(['screen', 'push', 'email']);
   const [severities, setSeverities] = useState<Severity[]>(['alert', 'warning']);
   const [quiet, setQuiet] = useState(false);
+  const [mfaRequired, setMfaRequired] = useState(false);
   const [touched, setTouched] = useState(false);
   const [saving, setSaving] = useState(false);
 
@@ -465,6 +500,7 @@ function UserDialog({
     setChannels(existing?.notify?.channels ?? ['screen', 'push', 'email']);
     setSeverities(existing?.notify?.severities ?? ['alert', 'warning']);
     setQuiet(Boolean(existing?.notify?.quietHours));
+    setMfaRequired(Boolean(existing?.mfa?.required));
   }, [subject, existing]);
 
   const errors = {
@@ -707,6 +743,20 @@ function UserDialog({
               </label>
             </div>
           </fieldset>
+          <label className="flex items-start gap-2 text-sm sm:col-span-2">
+            <input
+              type="checkbox"
+              className="mt-0.5 h-4 w-4"
+              checked={mfaRequired}
+              onChange={() => setMfaRequired(!mfaRequired)}
+            />
+            <span>
+              Require two-factor sign-in (MFA)
+              <span className="block text-xs text-muted-foreground">
+                They must set up an authenticator app at their next sign-in.
+              </span>
+            </span>
+          </label>
         </div>
 
         <DialogFooter>
@@ -726,34 +776,41 @@ function UserDialog({
                 severities: Array.from(new Set<Severity>(['alert', ...severities])),
                 quietHours: quiet ? { from: '22:00', to: '06:00' } : undefined,
               };
-              if (isNew) {
-                await createUser({
-                  name: name.trim(),
-                  email: email.trim(),
-                  initials: initialsOf(name),
-                  roles,
-                  stationAccess: access,
-                  status: 'invited',
-                  orgId,
-                  mobile: mobile.trim() || undefined,
-                  notify,
-                });
-              } else if (existing) {
-                await updateUser(existing.id, {
-                  name: name.trim(),
-                  email: email.trim(),
-                  roles,
-                  stationAccess: access,
-                  mobile: mobile.trim() || undefined,
-                  notify,
-                });
+              try {
+                if (isNew) {
+                  await createUser({
+                    name: name.trim(),
+                    email: email.trim(),
+                    initials: initialsOf(name),
+                    roles,
+                    stationAccess: access,
+                    status: 'invited',
+                    orgId,
+                    mobile: mobile.trim() || undefined,
+                    notify,
+                    mfaRequired,
+                  });
+                } else if (existing) {
+                  await updateUser(existing.id, {
+                    name: name.trim(),
+                    email: email.trim(),
+                    roles,
+                    stationAccess: access,
+                    mobile: mobile.trim() || undefined,
+                    notify,
+                    mfaRequired,
+                  });
+                }
+              } catch {
+                setSaving(false);
+                return;
               }
               setSaving(false);
               toast({
                 variant: 'success',
-                title: isNew ? 'Invitation sent (simulated)' : 'User updated (simulated)',
+                title: isNew ? 'Invitation sent' : 'User updated',
                 description: isNew
-                  ? `${name.trim()} will appear as Invited until they set a password.`
+                  ? `${name.trim()} gets an email to choose a password, and appears as Invited until then.`
                   : name.trim(),
               });
               onSaved();
@@ -816,11 +873,11 @@ function ConfirmDialog({
             </div>
             <div className="flex justify-between gap-3">
               <dt className="text-muted-foreground">Roles</dt>
-              <dd>{subject.user.roles.map((r) => ROLES_BY_ID[r].name).join(', ')}</dd>
+              <dd>{subject.user.roles.map((r) => roleName(r)).join(', ')}</dd>
             </div>
             <div className="flex justify-between gap-3">
               <dt className="text-muted-foreground">Authorised by</dt>
-              <dd>{DEMO_USER.name}</dd>
+              <dd>{actingUser().name}</dd>
             </div>
           </dl>
         ) : null}
@@ -835,13 +892,21 @@ function ConfirmDialog({
             onClick={async () => {
               if (!subject) return;
               setBusy(true);
-              if (action === 'remove') await removeUser(subject.user.id);
-              else
-                await setUserStatus(subject.user.id, action === 'suspend' ? 'suspended' : 'active');
+              try {
+                if (action === 'remove') await removeUser(subject.user.id);
+                else
+                  await setUserStatus(
+                    subject.user.id,
+                    action === 'suspend' ? 'suspended' : 'active',
+                  );
+              } catch {
+                setBusy(false);
+                return;
+              }
               setBusy(false);
               toast({
                 variant: action === 'remove' ? 'warn' : 'success',
-                title: `${subject.user.name} ${action === 'remove' ? 'removed' : action === 'suspend' ? 'suspended' : 'reinstated'} (simulated)`,
+                title: `${subject.user.name} ${action === 'remove' ? 'removed' : action === 'suspend' ? 'suspended' : 'reinstated'}`,
                 description: 'Recorded in the audit trail.',
               });
               onDone();
@@ -884,4 +949,43 @@ function initialsOf(name: string): string {
     .slice(0, 2)
     .map((p) => p[0]?.toUpperCase() ?? '')
     .join('');
+}
+
+/** A one-click action on a person: resend the invitation, unlock, or reset their MFA. */
+function QuickAction({
+  user,
+  action,
+  label,
+  done,
+}: {
+  user: User;
+  action: 'resend-invite' | 'unlock' | 'reset-mfa';
+  label: string;
+  done: () => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const said = {
+    'resend-invite': `Invitation sent again to ${user.email}`,
+    unlock: `${user.name} can sign in again`,
+    'reset-mfa': `${user.name} must set up MFA again${user.mfa?.required ? ' at their next sign-in' : ''}`,
+  }[action];
+  return (
+    <button
+      className="text-primary hover:underline disabled:opacity-50"
+      disabled={busy}
+      onClick={async () => {
+        setBusy(true);
+        try {
+          await userAction(user.id, action);
+          toast({ variant: 'success', title: said, description: 'Recorded in the audit trail.' });
+          done();
+        } catch {
+          /* the reason is already shown */
+        }
+        setBusy(false);
+      }}
+    >
+      {busy ? '…' : label}
+    </button>
+  );
 }

@@ -1,7 +1,8 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { Pencil, Plus, Search, Trash2 } from 'lucide-react';
+import { Pencil, Plus, Search, Send, Trash2 } from 'lucide-react';
+import { api } from '@/lib/api/client';
 import type { AlertRule, RecipientGroup, User } from '@/lib/api/types';
 import {
   listRecipientGroups,
@@ -105,6 +106,7 @@ export function RecipientsPage() {
                       {rulesUsing ? `${rulesUsing} rule${rulesUsing === 1 ? '' : 's'}` : 'No rules'}
                     </td>
                     <td className="whitespace-nowrap px-3 py-2 text-right">
+                      <TestButton group={g} />
                       <Button size="sm" variant="ghost" onClick={() => setEditing({ mode: 'edit', group: g })} aria-label={`Edit ${g.label}`}>
                         <Pencil className="h-4 w-4" /> Edit
                       </Button>
@@ -195,6 +197,44 @@ export function RecipientsPage() {
         </DialogContent>
       </Dialog>
     </div>
+  );
+}
+
+type TestRow = { name: string; channel: string; ok: boolean; detail?: string };
+
+/** Sends a test alert to the group by the real path, and says who it reached. */
+function TestButton({ group }: { group: RecipientGroup }) {
+  const [busy, setBusy] = useState(false);
+  return (
+    <Button
+      size="sm"
+      variant="ghost"
+      disabled={busy || !group.memberIds.length}
+      title={group.memberIds.length ? undefined : 'Add members first'}
+      aria-label={`Send a test alert to ${group.label}`}
+      onClick={async () => {
+        setBusy(true);
+        try {
+          const { rows } = await api<{ rows: TestRow[] }>('POST', '/api/alerts/test', { groupId: group.id });
+          const sent = rows.filter((r) => r.ok);
+          const missed = rows.filter((r) => !r.ok);
+          toast({
+            variant: sent.length ? 'success' : 'error',
+            title: sent.length ? `Test sent — ${sent.length} delivered` : 'Test not delivered',
+            description:
+              [
+                ...sent.map((r) => `${r.name}: ${r.channel === 'push' ? 'web push' : r.channel}${r.detail ? ` (${r.detail})` : ''}`),
+                ...missed.map((r) => `${r.name}: ${r.channel === 'push' ? 'web push' : r.channel} — ${r.detail ?? 'not sent'}`),
+              ].join(' · ') || 'Nobody in this group is set to receive email or web push.',
+          });
+        } catch {
+          /* shown */
+        }
+        setBusy(false);
+      }}
+    >
+      <Send className="h-4 w-4" /> {busy ? 'Sending…' : 'Send test'}
+    </Button>
   );
 }
 

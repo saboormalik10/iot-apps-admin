@@ -19,6 +19,8 @@ Each test has an ID, the steps, the expected result, where it can run, and a res
 | System | Needs the built server with real or simulated station data: alert timing and delivery, pump commands, ingest, fallback, security |
 | Site | Needs the installed stations, during commissioning and the site acceptance test |
 
+**Built so far (28 Dec 2026).** The server now does everything that does not need the stations' data files: sign-in and two-factor sign-in, users, roles and station access, saving every change, alert emails and web push, and the alert engine on readings sent to it. Those System tests can run now on a test server, with readings sent to the ingest endpoint in place of the stations. Tests that need the real logger files, the stations or the pumps wait for them.
+
 **Test data.** Server tests use a station simulator that replays rainfall, level, temperature and wind series, so each threshold can be crossed on demand. Site tests use the real sensors, the manual staff gauge and the existing Marrickville pumps.
 
 **Pass or fail.** A test passes when every point of its expected result is seen. Anything else is a fail, recorded as a defect with steps to reproduce and a screenshot.
@@ -34,7 +36,7 @@ Each test has an ID, the steps, the expected result, where it can run, and a res
 
 ## Feature list
 
-The proposal promises 30 features in scope, and MTS has asked for 7 more (9 Nov 2026, marked *MTS request*). Each is covered by the tests named in the last column.
+The proposal promises 30 features in scope, and MTS has asked for 12 more (from 9 Nov 2026, marked *MTS request*). Each is covered by the tests named in the last column.
 
 | # | Feature | Proposal | Where | Tests |
 | --- | --- | --- | --- | --- |
@@ -49,7 +51,7 @@ The proposal promises 30 features in scope, and MTS has asked for 7 more (9 Nov 
 | 9 | Pumps monitored only: no control in the portal; run signal wired from the existing panel | MTS request | Prototype, Site | PMP-06, 08 |
 | 10 | Rainfall vigilance: 25 mm/1 h, 45 mm/3 h, 120 mm/3 days, countdown, reset, all-clear | §7.2 | System | ALR-01 to 05 |
 | 11 | Flood, temperature and wind alerts with the required wording | §7.3 | System | ALR-06 to 09 |
-| 12 | Alert delivery by screen, email and SMS: weather within 5 min, faults within 30 min, required content | §7.1 | System | ALR-10 to 13 |
+| 12 | Alert delivery by screen, email and web push: weather within 5 min, faults within 30 min, required content; test alerts; each person's own settings | §7.1 | System | ALR-10 to 13, 20 to 22 |
 | 13 | Alert and notification history: filter, acknowledge, badge, CSV export | §7.6, Fig 15 | Prototype, System | ALR-14 to 18 |
 | 14 | Annotate alerts | §8.1 | Prototype, System | ALR-19 |
 | 15 | Rules engine: edit, add, enable, disable, schedule; validated, versioned and audited | §7.3, Fig 17 | Prototype, System | RUL-01 to 07 |
@@ -57,12 +59,12 @@ The proposal promises 30 features in scope, and MTS has asked for 7 more (9 Nov 
 | 17 | Historical query by location, parameter, dates and interval; paged, sortable; CSV | §8.3, Fig 10 | Prototype, System | HIS-01 to 05 |
 | 18 | User management: add with invitation, edit, suspend, remove, station scope | §8.4, Fig 14 | Prototype, System | USR-01 to 05 |
 | 19 | Roles: six standard roles, several per user, custom roles, least privilege | §8.4 | System | USR-06 to 08 |
-| 20 | Sign-in security: password policy, lockout, inactivity timeout, optional MFA, re-check on every action, encrypted sessions | §8.4 | System | USR-09 to 14 |
+| 20 | Sign-in security: password policy, lockout, inactivity timeout, optional MFA, re-check on every action, encrypted sessions; invitations and password reset by email | §8.4 | System | USR-09 to 17 |
 | 21 | 20 or more concurrent named logins | §8.1, §8.4 | System | NFR-01 |
 | 22 | Audit trail: users, roles, thresholds, acknowledgements, recipient groups; queryable, exportable | §8.4 | System | AUD-01 to 03 |
 | 23 | System health: inoperable, unresponsive, missing sensor or pump data, low battery; refreshed ≤ 10 min; maintenance mode | §8.1, §9 | Prototype, System | HLT-01 to 04, 07 |
 | 24 | Power telemetry: state of charge, PV input, charge/discharge, fault flags, alarmed | §8.6 | System, Site | HLT-05, 06 |
-| 25 | Data ingest: timestamping, event-triggered messages, store-and-forward with no data loss | §8.2a, §8.5 | System | ACQ-01 to 03 |
+| 25 | Data ingest: timestamping, event-triggered messages, store-and-forward with no data loss | §8.2a, §8.5 | System | ACQ-01 to 03, 08 |
 | 26 | Data validation: range and rate limits, quarantine, data-quality alert, radar–float cross-check | §8.2b | System | ACQ-04 to 06 |
 | 27 | Processing: 10-min, hourly and multi-day totals | §8.2c | System | ACQ-07 |
 | 28 | Responsive portal: phone, tablet, laptop; pump screen on a phone | §8.1, Fig 9, Fig 13 | Prototype, System | RSP-01 to 04 |
@@ -76,9 +78,10 @@ The proposal promises 30 features in scope, and MTS has asked for 7 more (9 Nov 
 | 36 | Station health: last connected time; "no data" after 15 minutes | MTS request | Prototype, System | STN-04, 05 |
 | 37 | Recipient groups: add, edit members and channels, remove | §7.3, MTS request | Prototype, System | RCP-01 to 04 |
 | 38 | Trends by parameter: one chart with a line for each station | MTS request | Prototype, System | TRD-05 |
-| 39 | Station set-up: add a station, edit its details, add and change its sensors, including two of the same type | MTS request | Prototype, System | SET-01 to 06 |
+| 39 | Station set-up: add a station, edit its details, add and change its sensors, including two of the same type | MTS request | Prototype, System | SET-01 to 06, 09 |
 | 40 | Sensor types: define, edit and remove the types a station's sensors are picked from | MTS request | Prototype, System | SET-07, 08 |
 | 41 | Map cards that can be dragged anywhere once unlocked, remembered, and reset | MTS request | Prototype, System | MAP-15 |
+| 42 | Every change saved on the server: it survives a refresh and everyone signed in sees it | MTS request | System | SAV-01 to 03 |
 
 **Proven at site acceptance, not in this plan:** sensor accuracy and ranges (§5.1–5.4), the manual staff gauge (§5.2), mast, enclosure and KE+200 clearance (§5.5, §5.7), solar autonomy (§8.6), EMC (§8.5), calibration certificates (§11.1).
 
@@ -168,16 +171,19 @@ The proposal promises 30 features in scope, and MTS has asked for 7 more (9 Nov 
 | ALR-07 | Flood: above rail foot and trending down | Raise above rail foot, then let it fall | "Block the line" at once; on the fall, system checks, track inspection, staged 25 → 60 kph → unrestricted | System | |
 | ALR-08 | Heat | Hold 38 °C then 45 °C for over 5 min; fall back for over 10 min | 60 / 40 kph TSR and heat-patrol wording on the rise; each stands down only after 10 min below | System | |
 | ALR-09 | Wind | Gusts 75, 85 and 120 kph | TSR wording at the listed kilometrages at 75 and 85; block-line wording on external track at 120 | System | |
-| ALR-10 | Weather alert within 5 min | Time from breach to arrival on screen and email | Every channel within 5 minutes; breach transmitted immediately, not on the 5-minute cycle | System | |
+| ALR-10 | Weather alert within 5 min | Time from breach to arrival on screen, email and web push | Every channel within 5 minutes; breach transmitted immediately, not on the 5-minute cycle | System | |
 | ALR-11 | Fault alert within 30 min | Stop a logger | System-fault alert on every channel within 30 minutes | System | |
 | ALR-12 | Alert content | Read a delivered alert | Date and time identified, track and rail (up/down), station kilometrage, hyperlink that opens the event | System | |
-| ALR-13 | Recipients and retries | Make one recipient's email fail | Others receive it; the failed one is retried and the failure recorded | System | |
+| ALR-13 | Recipients and retries | Make one recipient's email fail | Others receive it; the failed one is tried twice more and the failure recorded | System | |
 | ALR-14 | Alerts panel | Open **Alerts** | Tiles for active, unacknowledged, today and last 7 days; event log newest first | Prototype, System | |
 | ALR-15 | Filters | Filter by severity, unacknowledged, location, date range | The list and counts match the filter | Prototype, System | |
 | ALR-16 | Every event type | Generate one of each | Rain, flood, pump, temperature, wind, sensor fault, data quality and power events all logged | System | |
 | ALR-17 | Acknowledge | Acknowledge one alert, then **Mark all** | Each shows who and when; header badge and counts drop at once | Prototype, System | |
 | ALR-18 | Export | **Export CSV** | The filtered events with acknowledgement details | Prototype, System | |
 | ALR-19 | Annotate | Add a note to an event | Note saved with name and time, shown on the event | Prototype, System | |
+| ALR-20 | Test alert | **Admin → Recipients → Send test** on a group | Each member gets an email marked [TEST], and a web push on every device they turned alerts on for; the screen lists who it reached and by which channel; recorded in the audit trail | System | |
+| ALR-21 | Alerts on a device | **Settings → This device → Turn on alerts on this device**; allow notifications; send a test alert; tap the notification | It arrives on the lock screen and opens the portal. On iPhone and iPad it can be turned on only after **Share → Add to Home Screen** | System | |
+| ALR-22 | Each person's own settings | In **Settings → How you are notified**, turn Email off and untick Warnings; raise a warning, then an alert | No email; the warning is not sent; the alert still arrives by web push | System | |
 
 The 3-day rainfall rule also has six detailed scenarios with test data (R3D-01 to 06: the portal's **Admin → Rain rule test**, and `mts/docs/rain-3day-tests`).
 
@@ -225,6 +231,9 @@ The 3-day rainfall rule also has six detailed scenarios with test data (R3D-01 t
 | USR-12 | MFA (optional) | Turn MFA on; sign in | A second factor is required | System | |
 | USR-13 | Permission re-check | Remove a role while its user has a page open; try the action | Refused by the server, not just hidden in the page | System | |
 | USR-14 | Encrypted sessions | Open the portal over plain http; inspect the session | Redirected to https; the session cookie is secure and cannot be read by page scripts | System | |
+| USR-15 | Accept an invitation | Open the invitation email's link; set a weak password, then a strong one; open the link again | The weak one is refused with the rule it breaks; the account becomes Active and can sign in; a used link, or one older than 7 days, is refused | System | |
+| USR-16 | Forgot password | **Forgot password** with a real and an unknown email; open the emailed link; set a new password | The same message for both emails; the link works once and for 30 minutes; one of the last 5 passwords is refused; every other session is signed out | System | |
+| USR-17 | MFA required, recovery codes | An administrator ticks **Require two-factor sign-in** for a user; the user signs in; later uses a recovery code; then enters 5 wrong codes | They set up an authenticator app before going on; 8 recovery codes are shown once and each works once; 5 wrong codes lock the account for 15 minutes | System | |
 
 ### Audit trail (AUD)
 
@@ -249,12 +258,21 @@ The 3-day rainfall rule also has six detailed scenarios with test data (R3D-01 t
 | --- | --- | --- | --- | --- | --- |
 | SET-01 | Open a station to edit | **Admin → Stations**; select a station's name, then **Edit**, then **View live** | Name and Edit open its edit page; View live opens the station page | Prototype, System | |
 | SET-02 | Edit details | Change the name, chainage, track and GPS; save. Try an empty name, another station's name and half a GPS position | Saved, recorded in the audit trail, and the new name shows in the menu, on the map, station page and alerts; the wrong entries are refused | Prototype, System | |
-| SET-03 | Add a sensor | On the edit page, **Add sensor**; pick a type, enter a serial number | Listed as Commissioning with no reading shown; after **Put in service** its reading shows on the station page and map | Prototype, System | |
+| SET-03 | Add a sensor | On the edit page, **Add sensor**; pick a type, enter a serial number; open **Map** and the station page without reloading; then **Put in service** | Listed as Commissioning; it shows on the map card, status table, quick view and station page straight away, marked *new*, and does not change the station's status or raise an alert. After Put in service the *new* mark goes and its readings are judged against the alert rules | Prototype, System | |
 | SET-04 | Two of the same sensor | Add a second rain gauge to Marrickville; put it in service | Suggested as "Rain gauge 2"; a name already used at the station is refused; the station page shows both gauges' readings and a chart with both; the map card, quick view and status table show both | Prototype, System | |
 | SET-05 | Edit, replace, decommission | Rename a sensor; replace one with a new serial number; decommission one with a reason | New name shown; the replacement goes back to Commissioning; the decommissioned sensor's reading is gone but it stays listed for its history | Prototype, System | |
 | SET-06 | Add a station | **Add station**; enter the details; choose Rain gauge twice and enter serial numbers; finish | The station is listed as Commissioning with both gauges | Prototype, System | |
 | SET-07 | Define a sensor type | **Admin → Sensor types → Add sensor type**; name, what it measures, make and model | Listed as "Not used yet" and offered when adding a sensor to a station; a name already used is refused | Prototype, System | |
 | SET-08 | Edit and remove a type | Rename a type in use; try to remove it; remove one not in use | The new type name shows on its sensors; a type in use cannot be removed; the unused one is removed | Prototype, System | |
+| SET-09 | The map follows sensor changes | At Marrickville: add an anemometer and a second rain gauge, decommission the original rain gauge; after each change open **Map** without reloading | Each change shows on the map card, status table and quick view at once: new sensors marked *new*, the decommissioned gauge gone | Prototype, System | |
+
+### Saving and sharing changes (SAV)
+
+| ID | Test | Steps | Expected result | Where | Result |
+| --- | --- | --- | --- | --- | --- |
+| SAV-01 | Changes survive a refresh | Rename a station, add a sensor, edit a rule, acknowledge an alert and add a note; refresh the page | Every change is still there | System | |
+| SAV-02 | Others see changes | Two people signed in on different computers; one makes a change | The other sees it within 30 seconds, without reloading | System | |
+| SAV-03 | Refused changes save nothing | Try a change your role does not allow; then save a set of changes where one is wrong | Refused by the server with the reason; nothing in the set is saved | System | |
 
 ## Test cases — system health, data and fallback
 
@@ -281,6 +299,7 @@ The 3-day rainfall rule also has six detailed scenarios with test data (R3D-01 t
 | ACQ-05 | Frozen sensor | Send the same value for a long period | Detected as frozen; data-quality alert | System | |
 | ACQ-06 | Radar against float | Float wet while radar reads low | Sensor-discrepancy alarm | System, Site | |
 | ACQ-07 | Aggregates | Compare totals with a hand calculation from raw tips | 10-min, hourly and 1/3/6/24-hour and 3-day rainfall totals match | System | |
+| ACQ-08 | Readings in | Send readings to the ingest endpoint: without its token, with bad values, then good ones twice | Refused without the token; each bad reading listed with the reason; good ones stored once; the alert engine checks them at once | System | |
 
 ### Redundancy and fallback (FBK)
 
@@ -316,7 +335,7 @@ Availability over time (not inoperable more than 12 h in any 6 months, ≤ 24 h 
 
 ## Sign-off
 
-The plan has 123 tests across 17 areas. A release is accepted when every test has run and no Critical or Major defect is open.
+The plan has 134 tests across 18 areas. A release is accepted when every test has run and no Critical or Major defect is open.
 
 ### Before testing starts
 

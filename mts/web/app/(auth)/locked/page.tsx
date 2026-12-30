@@ -1,4 +1,6 @@
 import Link from 'next/link';
+import { Suspense } from 'react';
+import { LockedUntil } from '@/features/auth/locked-until';
 import { Lock } from 'lucide-react';
 import { AuthShell } from '@/features/auth/auth-shell';
 import { Button } from '@/components/ui/button';
@@ -15,8 +17,10 @@ export default function Page() {
         <div className="flex items-start gap-3 rounded-md border border-sev-warning/40 bg-sev-warning-tint p-3 text-sev-warning-strong">
           <Lock className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
           <p>
-            After three failed attempts the account is locked for <strong>15 minutes</strong>. You can try again after
-            that, or ask an administrator to unlock it now.
+            After five wrong passwords in a row the account is locked for <strong>15 minutes</strong>.{' '}
+            <Suspense>
+              <LockedUntil />
+            </Suspense>
           </p>
         </div>
         <ul className="list-disc space-y-1 pl-5 text-xs text-muted-foreground">

@@ -8,7 +8,7 @@ The MTS Weather Portal is a website that watches the weather and water level at 
 
 !diagram.svg
 
-**Today it is a prototype.** Every screen works, but the readings are demo data, not real measurements. The last section lists what is still to come.
+**Today the readings are demo data.** Every screen works, and everything people change is saved for real. The readings become real when the stations' data arrives. The last section lists what is still to come.
 
 ## The seven stations
 
@@ -80,7 +80,7 @@ If a station sends nothing for 15 minutes, the portal shows **No data** for it, 
 
 ## Admin: setting the system up
 
-Admin has six tabs:
+Admin has six tabs. Each person sees only the tabs their role allows.
 
 | Tab | What you do there |
 | --- | --- |
@@ -107,8 +107,8 @@ Admin has six tabs:
 1. Open **Admin → Stations** and click **Edit** on the station.
 2. Click **Add sensor**.
 3. Choose the type and enter the serial number. Change the suggested name if you like.
-4. Click **Add sensor**. It is listed as *Commissioning*, which means it is fitted but not trusted yet.
-5. When it has been checked, click **Put in service**. Its readings now show on the map and the station page.
+4. Click **Add sensor**. It is listed as *Commissioning*: it shows on the map straight away, marked *new*, but raises no alerts yet.
+5. When it has been checked, click **Put in service**. The *new* mark goes and its readings are now checked against the alert rules.
 
 A station can have two of the same sensor, for example *Rain gauge* and *Rain gauge 2*. If the type you need is not in the list, add it first under **Sensor types**.
 
@@ -128,17 +128,27 @@ A station can have two of the same sensor, for example *Rain gauge* and *Rain ga
 
 1. Open **Admin → Users** and click **Add user**.
 2. Enter their name and email, and choose a role.
-3. Click **Send invitation**. They set their own password.
+3. Click **Send invitation**. They get an email with a link, valid for 7 days, and set their own password.
+
+### Your own settings
+
+Click your initials, top right, then **Settings**. There you can:
+
+- change your password
+- turn on two-factor sign-in, a code from an authenticator app on your phone
+- choose how you are told about alerts: email, web push, and which levels
+- turn on alerts on this device. On iPhone and iPad, first open the portal in Safari and tap **Share → Add to Home Screen**, then turn them on from there
 
 ## What works today, and what is still to come
 
-The screens are ready to look at and try. The parts behind them are not built yet.
+The screens and the server behind them are built. What is missing is the stations' real data.
 
-|  | Today (prototype) | Still to come |
+|  | Today | Still to come |
 | --- | --- | --- |
-| Readings | Demo data | Real data sent by the loggers |
-| Changes you make | Lost when the page is refreshed | Saved for good |
-| Emails and browser messages | Not sent | Sent to the right people |
-| Sign-in | Shared logins, all with full access | A login and a role for each person |
-| A second sensor of the same type | Its readings show, but it does not raise alerts | To be decided with MTS |
+| Readings | Demo data | Real data from the loggers. The server can already receive readings; it needs a sample of the logger files to read them |
+| Changes you make | Saved for good; others see them within 30 seconds | Done |
+| Sign-in | A login and a role for each person, with the stations they may see; strong passwords, lockout and optional two-factor sign-in | Done |
+| Emails and phone alerts | Sent to the recipient groups; **Send test** under Admin → Recipients checks them | Done |
+| Alerts from real readings | The alert engine is built and tested; it starts as soon as real readings arrive | Real readings |
+| A second sensor of the same type | Its readings show. With real data, each sensor is checked on its own | To be decided with MTS |
 | Limits | Example values | Final values confirmed by MTS |

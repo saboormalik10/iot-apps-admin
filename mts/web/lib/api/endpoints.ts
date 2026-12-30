@@ -36,6 +36,7 @@ export {
   updateUser,
   removeUser,
   setUserStatus,
+  userAction,
   DEMO_USER,
   listHealth,
   runHistoryQuery,

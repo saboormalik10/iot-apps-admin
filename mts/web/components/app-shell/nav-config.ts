@@ -19,5 +19,5 @@ export const NAV_ITEMS: NavItem[] = [
   { href: '/history', label: 'History' },
   { href: '/alerts', label: 'Alerts' },
   ...(SHOW_EXTRAS ? [{ href: '/health', label: 'Health' }] : []),
-  { href: '/admin/users', label: 'Admin' },
+  { href: '/admin', label: 'Admin' },
 ];

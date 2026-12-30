@@ -91,12 +91,12 @@ export function SensorActions({
               item.sensorId,
               { status: 'in-service' },
               'Sensor put in service',
-              'commissioning checks complete; its readings now show on the station page and the map',
+              'commissioning checks complete; its readings are now judged against the alert rules',
             ).then(() =>
               toast({
                 variant: 'success',
                 title: `${item.name} in service (simulated)`,
-                description: `Its readings now show on the ${item.locationName} page and the map.`,
+                description: `It now raises alerts at ${item.locationName}.`,
               }),
             )
           }
@@ -244,7 +244,8 @@ export function AddSensorDialog({
         <DialogHeader>
           <DialogTitle>Add a sensor to {station.name}</DialogTitle>
           <DialogDescription>
-            It starts in Commissioning. Its readings show once you put it in service.
+            It shows on the map straight away, marked new. It raises alerts once you put it in
+            service.
           </DialogDescription>
         </DialogHeader>
         <div className="grid gap-3 sm:grid-cols-2">
@@ -540,7 +541,7 @@ export function ChangeSensorDialog({
             {mode === 'replace' ? (
               <p className="rounded-md bg-muted/40 p-2 text-xs text-muted-foreground">
                 Same sensor ID and terminal, so its history continues unbroken. It goes back to
-                Commissioning, and its readings are hidden, until you put it in service.
+                Commissioning, and raises no alerts, until you put it in service.
               </p>
             ) : null}
           </div>

@@ -1,12 +1,12 @@
 'use client';
 
+import { scopedStations } from '@/lib/mock/store';
 import { useMemo } from 'react';
 import type { ParameterId, Reading } from '@/lib/api/types';
 import { buildSeries, stationName, statusFor } from '@/lib/api/endpoints';
 import { ChartFrame } from '@/components/charts/chart-frame';
 import { SeriesChart, type SeriesSpec, type ThresholdMark } from '@/components/charts/series';
 import { fmtDateTime, fmtValue } from '@/lib/format';
-import { STATIONS } from '@/lib/mock/seed/stations';
 import { THRESHOLDS } from '@/lib/mock/seed/thresholds';
 import { SERIES } from '@/lib/viz/roles';
 
@@ -101,7 +101,7 @@ export function CompareView({
 
   const lines = useMemo(() => {
     const out: (SeriesSpec & { points: Reading[] })[] = [];
-    for (const station of STATIONS) {
+    for (const station of scopedStations()) {
       for (const sensor of station.sensors.filter((s) => s.parameter === parameter)) {
         const down = sensor.sensorId.includes('-DN-');
         const where = sensor.sensorId.includes('-UP-') ? ' — up' : down ? ' — down' : '';

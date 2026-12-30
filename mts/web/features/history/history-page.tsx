@@ -1,5 +1,7 @@
 'use client';
 
+import { P, may } from '@/lib/permissions';
+import { inScope, scopedStations } from '@/lib/mock/store';
 import { SHOW_EXTRAS } from '@/lib/extras';
 import { useEffect, useRef, useState } from 'react';
 import { Download, Play } from 'lucide-react';
@@ -10,7 +12,6 @@ import { StatusPill, readingTone } from '@/components/status/status-pill';
 import { Button } from '@/components/ui/button';
 import { useDemoClock } from '@/lib/demo-clock';
 import { fmtDateTime, fmtValue } from '@/lib/format';
-import { STATIONS } from '@/lib/mock/seed/stations';
 import { cn } from '@/lib/utils';
 import { RainHeatmaps } from './rain-heatmaps';
 import { QueryTrends } from './query-trends';
@@ -84,7 +85,10 @@ function exportRows(rows: HistoryRow[]) {
 
 export function HistoryPage() {
   const now = useDemoClock();
-  const [locations, setLocations] = useState<LocationId[]>(['marrickville', 'belmore']);
+  const [locations, setLocations] = useState<LocationId[]>(() => {
+    const mine = (['marrickville', 'belmore'] as LocationId[]).filter(inScope);
+    return mine.length ? mine : scopedStations().slice(0, 1).map((s) => s.id);
+  });
   const [parameters, setParameters] = useState<ParameterId[]>(['rainfall', 'water_level']);
   const [interval, setInterval] = useState<QueryInterval>('10min');
   const [days, setDays] = useState(7);
@@ -197,7 +201,7 @@ export function HistoryPage() {
           <fieldset>
             <legend className="mb-1.5 text-sm font-medium">Location(s)</legend>
             <div className="flex flex-wrap gap-1.5">
-              {STATIONS.map((s) => (
+              {scopedStations().map((s) => (
                 <Chip
                   key={s.id}
                   active={locations.includes(s.id)}
@@ -299,9 +303,11 @@ export function HistoryPage() {
           >
             <Play className="h-4 w-4" /> {running ? 'Running…' : 'Run query'}
           </Button>
-          <Button variant="outline" disabled={!rows?.length} onClick={() => exportRows(sorted)}>
-            <Download className="h-4 w-4" /> Export CSV
-          </Button>
+          {may(P.export) ? (
+            <Button variant="outline" disabled={!rows?.length} onClick={() => exportRows(sorted)}>
+              <Download className="h-4 w-4" /> Export CSV
+            </Button>
+          ) : null}
           {!locations.length || !parameters.length ? (
             <p className="text-xs text-muted-foreground">
               Choose at least one location and one parameter.

@@ -39,8 +39,8 @@ export function VigilancePanel() {
       <header className="mb-3">
         <h2 className="text-sm font-semibold">Rainfall vigilance</h2>
         <p className="text-xs text-muted-foreground">
-          Rolling totals against the three rules of §7.2. Vigilance runs from when a total falls back below its line,
-          and restarts if it rains again.
+          Rolling totals against the three rules of §7.2. Vigilance runs from when a total falls
+          back below its line, and restarts if it rains again.
         </p>
       </header>
       {!data ? (
@@ -71,7 +71,14 @@ function Gauge({ gauge, now }: { gauge: VigilanceStatus; now: number }) {
       <div className="space-y-3">
         {gauge.rules.map((r) => (
           <div key={r.id}>
-            <Meter label={r.label} sublabel={r.windowLabel} value={r.tallyMm} limit={r.thresholdMm} unit="mm" compact />
+            <Meter
+              label={r.label}
+              sublabel={r.windowLabel}
+              value={r.tallyMm}
+              limit={r.thresholdMm}
+              unit="mm"
+              compact
+            />
             <RuleLine rule={r} now={now} />
           </div>
         ))}
@@ -85,8 +92,10 @@ function RuleLine({ rule, now }: { rule: VigilanceRule; now: number }) {
   if (rule.state === 'breached') {
     return (
       <p className="mt-0.5 text-[11px] text-muted-foreground">
-        Over the line since <span className="tabular font-medium text-foreground">{fmtTime(rule.firstBreachAt!)}</span>. The{' '}
-        {rule.vigilanceHours}-hour countdown starts when the total falls below {rule.thresholdMm} mm.
+        Over the line since{' '}
+        <span className="tabular font-medium text-foreground">{fmtTime(rule.firstBreachAt!)}</span>.
+        The {rule.vigilanceHours}-hour countdown starts when the total falls below{' '}
+        {rule.thresholdMm} mm.
       </p>
     );
   }
@@ -95,12 +104,18 @@ function RuleLine({ rule, now }: { rule: VigilanceRule; now: number }) {
     return (
       <div className="mt-1">
         <div className="h-1 overflow-hidden rounded-full bg-muted" aria-hidden>
-          <div className="h-full bg-sev-warning" style={{ width: `${Math.min(100, elapsed * 100)}%` }} />
+          <div
+            className="h-full bg-sev-warning"
+            style={{ width: `${Math.min(100, elapsed * 100)}%` }}
+          />
         </div>
         <p className="mt-0.5 flex items-center gap-1 text-[11px] text-muted-foreground">
           <Timer className="h-3 w-3" aria-hidden />
-          Vigilance: <span className="tabular font-medium text-foreground">{fmtDuration(rule.endsAt - now)}</span> left · ends{' '}
-          {fmtTime(rule.endsAt)}
+          Vigilance:{' '}
+          <span className="tabular font-medium text-foreground">
+            {fmtDuration(rule.endsAt - now)}
+          </span>{' '}
+          left · ends {fmtTime(rule.endsAt)}
           {rule.resets ? ` · restarted ${rule.resets}×` : ''}
         </p>
       </div>

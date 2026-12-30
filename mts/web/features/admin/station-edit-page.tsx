@@ -96,7 +96,8 @@ export function StationEditPage({ id }: { id: string }) {
             <h3 className="font-semibold">Sensors</h3>
             <p className="text-xs text-muted-foreground">
               {inUse} fitted. A station can have two of the same sensor, each with its own name. A
-              sensor&apos;s readings show once it is in service.
+              new sensor shows on the map straight away, marked new; it raises alerts once you put
+              it in service.
             </p>
           </div>
           {can('addSensors', station.orgId) && types.length ? (

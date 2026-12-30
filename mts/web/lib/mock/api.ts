@@ -31,7 +31,7 @@ import { batteryPct, solarInputW, valueAt, waterLevelMm } from './generate/profi
 import { pumpRunLog } from './generate/pump-sim';
 import { hash } from './generate/rng';
 import { seededEvents } from './seed/events';
-import { DEMO_USER, OTHER_ORG_USERS, ROLES, SUPER_USER, USERS } from './seed/people';
+import { DEMO_USER, ROLES, SUPER_USER, USERS } from './seed/people';
 
 /** Who the prototype is signed in as — the shell and every attribution read this. */
 export { DEMO_USER };
@@ -40,7 +40,9 @@ import { CAMPSIE_RADAR, WINDSOR_HANDOVER, campsieRadarOut } from './seed/inciden
 import { PARAMETERS_OF_KIND, kindOf, seededSensorName } from './seed/sensor-types';
 import { LOGGER_COUNT, STATIONS, STATIONS_BY_ID } from './seed/stations';
 import { THRESHOLDS, THRESHOLD_LABELS } from './seed/thresholds';
-import { getStore, mutate, stationName } from './store';
+import { getStore, inScope, mutate, scopedStations, stationName } from './store';
+import { api, commit } from '@/lib/api/client';
+import { newClientId, type OverlayOp } from '@/lib/state/overlay';
 
 /**
  * The fake backend.
@@ -285,8 +287,10 @@ export function buildSeries(
 // ── stations ────────────────────────────────────────────────────────────────
 
 /**
- * The sensors in service at a station: those it was fitted with and those added on
- * its edit page. One still in Commissioning, or decommissioned, shows no reading.
+ * The sensors fitted at a station now: those it was set up with and those added on
+ * its edit page. A sensor added there shows at once, marked commissioning (client,
+ * 28 Dec 2026: the map must follow sensor changes by itself); a decommissioned one
+ * shows nothing.
  */
 function sensorsInService(station: StationLocation): (SensorFit & { name: string })[] {
   const { addedInstruments, instrumentEdits, sensorTypes } = getStore();
@@ -318,8 +322,11 @@ function sensorsInService(station: StationLocation): (SensorFit & { name: string
       const edit = instrumentEdits.get(s.sensorId);
       return { ...s, name: edit?.name ?? s.name, status: edit?.status ?? s.status };
     })
-    .filter((s) => s.status === 'in-service')
-    .map(({ status: _status, ...fit }) => fit);
+    .filter((s) => s.status !== 'decommissioned')
+    .map(({ status, ...fit }) => ({
+      ...fit,
+      ...(status === 'commissioning' ? { commissioning: true } : {}),
+    }));
 }
 
 function liveReadingsFor(locationId: LocationId, t: number): LiveReading[] {
@@ -342,9 +349,11 @@ function liveReadingsFor(locationId: LocationId, t: number): LiveReading[] {
       parameter: sensor.parameter,
       sensorId: sensor.sensorId,
       name: sensor.name,
+      ...(sensor.commissioning ? { commissioning: true } : {}),
       value,
       unit: PARAMETER_UNITS[sensor.parameter],
-      status: statusFor(sensor.parameter, value),
+      // Not trusted until it is put in service: shown, never judged against a limit.
+      status: sensor.commissioning ? 'normal' : statusFor(sensor.parameter, value),
       thresholdLabel: thresholdLabelFor(sensor.parameter, station),
       note: noteFor(sensor.parameter, sensor.sensorId, locationId, t, value),
       updatedAt: t - (hash(sensor.sensorId) % 45) * 1000,
@@ -411,7 +420,7 @@ export function rainTotalsNow(
 export async function listStations(): Promise<StationLive[]> {
   const t = now();
   return settle(
-    STATIONS.map((station) => {
+    scopedStations().map((station) => {
       const readings = liveReadingsFor(station.id, t);
       const online = station.loggers.every((l) => l.online);
       return {
@@ -425,6 +434,7 @@ export async function listStations(): Promise<StationLive[]> {
 }
 
 export async function getStation(id: LocationId): Promise<StationLive> {
+  if (!inScope(id)) throw new Error('This station is not in your station access. Ask an administrator.');
   const t = now();
   const station = STATIONS_BY_ID[id];
   const readings = liveReadingsFor(id, t);
@@ -558,7 +568,7 @@ export async function commandPump(cmd: PumpCommand): Promise<PumpCommandResult> 
 export function allEvents(): AlertEvent[] {
   const t = now();
   const store = getStore();
-  const events = [...seededEvents(t), ...store.injectedEvents];
+  const events = [...seededEvents(t), ...store.injectedEvents].filter((e) => inScope(e.locationId));
   return events
     .map((e) => {
       const ack = store.acknowledged.get(e.id);
@@ -593,15 +603,26 @@ export async function getEvent(id: string): Promise<AlertEvent | undefined> {
   return settle(allEvents().find((e) => e.id === id));
 }
 
+/** Saved on the server: who acknowledged and when (the portal's time, so it sits after the alert). */
 export async function acknowledgeEvent(id: string): Promise<void> {
-  mutate((s) => s.acknowledged.set(id, { by: DEMO_USER.name, at: now() }));
-  return settle(undefined, 150);
+  const e = allEvents().find((x) => x.id === id);
+  await commit(
+    [{ kind: 'ack', id, value: { by: '', at: now(), locationId: e?.locationId } }],
+    {
+      action: 'Alert acknowledged',
+      detail: e ? `${e.locationName} — ${e.message.length > 90 ? e.message.slice(0, 88) + '…' : e.message}` : id,
+      category: 'alert',
+    },
+  );
 }
 
 export async function acknowledgeAll(): Promise<void> {
-  const ids = allEvents().filter((e) => !e.acknowledgement && !e.autoCleared).map((e) => e.id);
-  mutate((s) => ids.forEach((id) => s.acknowledged.set(id, { by: DEMO_USER.name, at: now() })));
-  return settle(undefined, 200);
+  const events = allEvents().filter((e) => !e.acknowledgement && !e.autoCleared);
+  if (!events.length) return;
+  await commit(
+    events.map((e) => ({ kind: 'ack' as const, id: e.id, value: { by: '', at: now(), locationId: e.locationId } })),
+    { action: 'Alerts acknowledged', detail: `${events.length} alert${events.length === 1 ? '' : 's'} at once`, category: 'alert' },
+  );
 }
 
 export function unacknowledgedCount(): number {
@@ -627,44 +648,59 @@ export function leadAlert(): AlertEvent | undefined {
 
 // ── rules ───────────────────────────────────────────────────────────────────
 
-export async function listRules(): Promise<AlertRule[]> {
+/** Every rule as it stands now: seeded or added, with its saved changes. */
+export function rulesNow(): AlertRule[] {
   const store = getStore();
-  return settle(
-    [...ALERT_RULES, ...store.addedRules].map((r) => ({
-      ...r,
-      ...(store.ruleEdits.get(r.id) as Partial<AlertRule> | undefined),
-      enabled: store.ruleEnabled.get(r.id) ?? r.enabled,
-    })),
-  );
+  return [...ALERT_RULES, ...store.addedRules].map((r) => ({
+    ...r,
+    ...(store.ruleEdits.get(r.id) as Partial<AlertRule> | undefined),
+    enabled: store.ruleEnabled.get(r.id) ?? r.enabled,
+  }));
+}
+
+export async function listRules(): Promise<AlertRule[]> {
+  return settle(rulesNow());
 }
 
 export async function setRuleEnabled(id: string, enabled: boolean): Promise<void> {
   const name = ruleName(id);
-  recordAudit(enabled ? 'Rule enabled' : 'Rule disabled', name, 'rule');
-  mutate((s) => s.ruleEnabled.set(id, enabled));
-  publishVersion(`${name}: ${enabled ? 'enabled' : 'disabled'}`, [
-    { rule: name, field: 'Enabled', from: enabled ? 'Off' : 'On', to: enabled ? 'On' : 'Off' },
-  ]);
-  return settle(undefined, 120);
+  await commit(
+    [
+      { kind: 'ruleEnabled', id, value: enabled },
+      versionOp(`${name}: ${enabled ? 'enabled' : 'disabled'}`, [
+        { rule: name, field: 'Enabled', from: enabled ? 'Off' : 'On', to: enabled ? 'On' : 'Off' },
+      ]),
+    ],
+    { action: enabled ? 'Rule enabled' : 'Rule disabled', detail: name, category: 'rule' },
+  );
 }
 
 export async function createRule(rule: AlertRule): Promise<void> {
-  recordAudit('Rule created', rule.name || 'New rule', 'rule');
-  mutate((s) =>
-    s.addedRules.push({ ...rule, id: `rule-added-${s.addedRules.length + 1}`, draftWording: true }),
+  const name = rule.name || 'New rule';
+  await commit(
+    [
+      { kind: 'addedRule', id: newClientId('rule'), value: { ...rule, draftWording: true } },
+      versionOp(`${name}: added`, [{ rule: name, field: 'Rule', from: '—', to: 'Added' }]),
+    ],
+    { action: 'Rule created', detail: name, category: 'rule' },
   );
-  publishVersion(`${rule.name || 'New rule'}: added`, [{ rule: rule.name || 'New rule', field: 'Rule', from: '—', to: 'Added' }]);
-  return settle(undefined, 250);
 }
 
 export async function saveRule(id: string, patch: Partial<AlertRule>): Promise<void> {
-  const before = (await listRules()).find((r) => r.id === id);
+  const before = rulesNow().find((r) => r.id === id);
   const name = ruleName(id);
-  recordAudit('Rule edited', `${name} — changes validated and saved`, 'rule');
-  mutate((s) => s.ruleEdits.set(id, { ...(s.ruleEdits.get(id) ?? {}), ...patch }));
   const changes = before ? diffRule(before, { ...before, ...patch }) : [];
-  if (changes.length) publishVersion(`${name}: ${changes.map((c) => c.field.toLowerCase()).join(', ')} changed`, changes);
-  return settle(undefined, 200);
+  // The whole of the rule's changes is saved, so the record stands on its own.
+  const merged = { ...((getStore().ruleEdits.get(id) as Partial<AlertRule>) ?? {}), ...patch };
+  await commit(
+    [
+      { kind: 'ruleEdit', id, value: merged },
+      ...(changes.length
+        ? [versionOp(`${name}: ${changes.map((c) => c.field.toLowerCase()).join(', ')} changed`, changes)]
+        : []),
+    ],
+    { action: 'Rule edited', detail: `${name} — changes validated and saved`, category: 'rule' },
+  );
 }
 
 /** The rule set's versions, newest first: this session's, then the seeded history. */
@@ -683,11 +719,14 @@ export function currentRuleVersion(): { version: number; at: number; by: string 
  * version, so v5 restored becomes v9 and the audit says so.
  */
 export async function restoreRuleVersion(version: number): Promise<void> {
-  recordAudit('Rule set restored', `v${version} republished as a new version`, 'rule');
-  publishVersion(`Restored v${version} — published as a new version`, [
-    { rule: 'All rules', field: 'Table', from: `v${currentRuleVersion().version}`, to: `as v${version}` },
-  ]);
-  return settle(undefined, 220);
+  await commit(
+    [
+      versionOp(`Restored v${version} — published as a new version`, [
+        { rule: 'All rules', field: 'Table', from: `v${currentRuleVersion().version}`, to: `as v${version}` },
+      ]),
+    ],
+    { action: 'Rule set restored', detail: `v${version} republished as a new version`, category: 'rule' },
+  );
 }
 
 function versionTime(v: RuleVersion): number {
@@ -696,17 +735,13 @@ function versionTime(v: RuleVersion): number {
   return sydneyAt(STORM_DAY, d, h, m);
 }
 
-function publishVersion(summary: string, changes: RuleVersion['changes']): void {
-  mutate((s) =>
-    s.ruleVersions.unshift({
-      version: currentRuleVersion().version + 1,
-      at: now(),
-      by: shortName(DEMO_USER.name),
-      summary,
-      changes,
-      session: true,
-    }),
-  );
+/** A new version of the rule set; the server numbers it and records who published it. */
+function versionOp(summary: string, changes: RuleVersion['changes']): OverlayOp {
+  return {
+    kind: 'ruleVersion',
+    id: 'next',
+    value: { version: 0, at: now(), by: '', summary, changes, session: true },
+  };
 }
 
 function ruleName(id: string): string {
@@ -741,78 +776,72 @@ export async function listRoles(): Promise<Role[]> {
 }
 
 export async function createRole(role: Omit<Role, 'id'>): Promise<void> {
-  recordAudit('Role created', `${role.name} — ${role.permissions.length} permissions`, 'role');
-  mutate((s) =>
-    s.addedRoles.push({ ...role, id: `custom-${s.addedRoles.length + 1}` as Role['id'] }),
-  );
-  return settle(undefined, 250);
+  const id = newClientId('custom') as Role['id'];
+  await commit([{ kind: 'role', id, value: { ...role, id } }], {
+    action: 'Role created',
+    detail: `${role.name} — ${role.permissions.length} permissions`,
+    category: 'role',
+  });
 }
-
-/**
- * Mobile numbers for the seeded people, from ACMA's range reserved for fiction
- * (0491 570 xxx – 0491 579 xxx), so a demo screenshot never shows a number that
- * rings a real phone.
- */
-const FICTIONAL_MOBILES = [
-  '0491 570 156', '0491 570 157', '0491 570 158', '0491 570 159', '0491 570 110', '0491 570 313', '0491 570 737',
-  '0491 571 266', '0491 571 491', '0491 571 804', '0491 572 549', '0491 572 665', '0491 572 983', '0491 573 770',
-  '0491 573 087', '0491 574 118', '0491 574 632', '0491 575 254', '0491 575 789', '0491 576 398', '0491 576 801',
-  '0491 577 426',
-];
-
-/** A sensible default: every channel in scope, alerts and warnings, no quiet hours. */
-const DEFAULT_NOTIFY: NonNullable<User['notify']> = { channels: ['screen', 'push', 'email'], severities: ['alert', 'warning'] };
 
 /** Who the prototype is signed in as: the MTS Administrator, or — via the demo dock — the Super User. */
 export function actingUser(): User {
-  return getStore().actingAs === 'super-user' ? SUPER_USER : DEMO_USER;
+  const { me, actingAs } = getStore();
+  if (actingAs === 'super-user') return SUPER_USER;
+  if (!me) return DEMO_USER;
+  return {
+    id: me.id,
+    name: me.name,
+    email: me.email,
+    initials: me.initials,
+    roles: me.roles,
+    stationAccess: me.stationAccess,
+    status: 'active',
+    mobile: me.phone,
+  };
 }
 
 /**
  * The people in one organisation (MTS unless said otherwise), or — `'all'` — in
  * every organisation, as only the Super User sees them.
  */
-export async function listUsers(scope: string | 'all' = 'mts'): Promise<User[]> {
-  const store = getStore();
-  const t = now();
-  return settle(
-    [...USERS, ...OTHER_ORG_USERS, ...store.addedUsers]
-      .map((u) => ({ ...u, orgId: u.orgId ?? 'mts' }))
-      .filter((u) => !store.removedUsers.has(u.id) && (scope === 'all' || u.orgId === scope))
-      .map((u, i) => ({
-        ...u,
-        mobile: u.mobile ?? (u.status === 'invited' ? undefined : FICTIONAL_MOBILES[i % FICTIONAL_MOBILES.length]),
-        notify: u.notify ?? (u.roles.includes('viewer') ? { channels: ['screen'], severities: ['alert'] } : DEFAULT_NOTIFY),
-        ...(store.userEdits.get(u.id) as Partial<User> | undefined),
-        /* Seeded logins are offsets from "now"; ones added in this session are
-           already absolute, and must not be shifted again. */
-        lastLogin: u.lastLogin && u.lastLogin < 0 ? t + u.lastLogin : u.lastLogin,
-      })),
-  );
+/**
+ * The people, from the server (Admin → Users). The demo directory is gone: only
+ * real accounts are listed. `scope` is kept for the screens that pass one.
+ */
+export async function listUsers(_scope: string | 'all' = 'mts'): Promise<User[]> {
+  return api<User[]>('GET', '/api/users');
 }
 
-export async function createUser(user: Omit<User, 'id'>): Promise<void> {
-  recordAudit('User invited', `${user.name} — ${user.roles.join(', ')}${user.orgId && user.orgId !== 'mts' ? ` · organisation ${user.orgId}` : ''}`, 'user');
-  mutate((s) => s.addedUsers.push({ ...user, id: `u-added-${s.addedUsers.length + 1}` }));
-  return settle(undefined, 250);
+/** Invites someone: the server sends them an email to choose their password. */
+export async function createUser(user: Omit<User, 'id'> & { mfaRequired?: boolean }): Promise<void> {
+  await api('POST', '/api/users', {
+    name: user.name,
+    email: user.email,
+    roles: user.roles,
+    stationAccess: user.stationAccess,
+    mobile: user.mobile,
+    notify: user.notify,
+    mfaRequired: user.mfaRequired,
+  });
 }
 
-export async function updateUser(id: string, patch: Partial<User>): Promise<void> {
-  recordAudit('User edited', USERS.find((u) => u.id === id)?.name ?? id, 'user');
-  mutate((s) => s.userEdits.set(id, { ...(s.userEdits.get(id) ?? {}), ...patch }));
-  return settle(undefined, 200);
+export async function updateUser(id: string, patch: Partial<User> & { mfaRequired?: boolean }): Promise<void> {
+  const { name, email, roles, stationAccess, mobile, notify, mfaRequired } = patch;
+  await api('PATCH', `/api/users/${encodeURIComponent(id)}`, { name, email, roles, stationAccess, mobile: mobile ?? '', notify, mfaRequired });
+}
+
+export type UserAction = 'suspend' | 'reinstate' | 'remove' | 'unlock' | 'resend-invite' | 'reset-mfa';
+export async function userAction(id: string, action: UserAction): Promise<void> {
+  await api('POST', `/api/users/${encodeURIComponent(id)}`, { action });
 }
 
 export async function removeUser(id: string): Promise<void> {
-  recordAudit('User removed', `${USERS.find((u) => u.id === id)?.name ?? id} — audit history retained`, 'user');
-  mutate((s) => s.removedUsers.add(id));
-  return settle(undefined, 250);
+  await userAction(id, 'remove');
 }
 
 export async function setUserStatus(id: string, status: User['status']): Promise<void> {
-  recordAudit(status === 'suspended' ? 'User suspended' : 'User reinstated', USERS.find((u) => u.id === id)?.name ?? id, 'user');
-  mutate((s) => s.userEdits.set(id, { ...(s.userEdits.get(id) ?? {}), status }));
-  return settle(undefined, 150);
+  await userAction(id, status === 'suspended' ? 'suspend' : 'reinstate');
 }
 
 // ── health ──────────────────────────────────────────────────────────────────
@@ -1014,7 +1043,11 @@ export async function listAudit(): Promise<AuditEntry[]> {
   });
   out.push(...store.audit);
 
-  return settle(out.filter((e) => e.t <= t).sort((a, b) => b.t - a.t));
+  // What people really did, as the server recorded it (real time, real names).
+  const saved: AuditEntry[] = await fetch('/api/audit?limit=500', { cache: 'no-store' })
+    .then((r) => (r.ok ? (r.json() as Promise<AuditEntry[]>) : []))
+    .catch(() => []);
+  return [...saved, ...out.filter((e) => e.t <= t).sort((a, b) => b.t - a.t)];
 }
 
 export type { Series };

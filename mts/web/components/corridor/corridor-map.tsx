@@ -407,6 +407,7 @@ export function StationCardBody({
               <dt className="truncate text-muted-foreground">
                 {shortLabel(r.parameter)}
                 {shortTag(shown, r)}
+                {r.commissioning ? <NewTag /> : null}
               </dt>
               <dd
                 className={cn(
@@ -533,4 +534,16 @@ function renderValue(parameter: string, value: number | null): string {
   if (parameter === 'float_switch') return value === 1 ? 'WET' : 'DRY';
   if (parameter === 'temperature') return fmtValue(value, 1);
   return fmtInt(value);
+}
+
+/** On a card: a sensor just added, shown for checking, raising no alert yet. */
+export function NewTag() {
+  return (
+    <span
+      className="ml-1 font-medium text-sev-info-strong"
+      title="Commissioning: raises no alert until it is put in service"
+    >
+      new
+    </span>
+  );
 }

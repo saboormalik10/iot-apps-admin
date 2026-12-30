@@ -9,9 +9,13 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { DemoDock } from './demo-dock';
 import { InactivityWarning } from './inactivity-warning';
 import { NAV_ITEMS } from './nav-config';
-import { STATIONS } from '@/lib/mock/seed/stations';
+import { mayOpenAdmin } from '@/lib/permissions';
 import { useDemoClock } from '@/lib/demo-clock';
 import { useActing, useDataRevision } from '@/lib/use-data';
+import { loadMe } from '@/lib/api/session';
+import { startSync } from '@/lib/api/sync';
+import { getStore, scopedStations } from '@/lib/mock/store';
+import { LoadingState } from '@/components/screen-states';
 import type { MaintenanceWindow } from '@/lib/api/types';
 import {
   activeAlertCount,
@@ -51,6 +55,10 @@ export function AppShell({ children }: { children: ReactNode }) {
   const { resolvedTheme, setTheme } = useTheme();
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
+  // Who is signed in: the header, the audit trail and every permission read it.
+  useEffect(() => {
+    void loadMe().then((me) => (me ? startSync() : undefined));
+  }, []);
   /* Escape closes the mobile menu, like every other overlay in the app. */
   useEffect(() => {
     if (!menuOpen) return;
@@ -105,7 +113,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           </Link>
 
           <nav aria-label="Primary" className="ml-4 hidden items-center gap-0.5 lg:flex">
-            {NAV_ITEMS.map((item) => {
+            {NAV_ITEMS.filter((item) => item.href !== '/admin' || mayOpenAdmin('/admin/')).map((item) => {
               const active = item.href === '/' ? pathname === '/' : pathname.startsWith(item.href);
               if (item.stations) {
                 return (
@@ -126,7 +134,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                       <DropdownMenuLabel className="text-xs font-medium text-muted-foreground">
                         Go to a station
                       </DropdownMenuLabel>
-                      {STATIONS.map((st) => {
+                      {scopedStations().map((st) => {
                         const here = pathname.startsWith(`/stations/${st.id}`);
                         return (
                           <DropdownMenuItem key={st.id} asChild>
@@ -268,7 +276,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         {menuOpen ? (
           <nav aria-label="Primary" className="border-t border-header-border px-3 pb-3 lg:hidden">
             <ul className="grid grid-cols-2 gap-1 pt-2">
-              {NAV_ITEMS.filter((item) => !item.stations).map((item) => (
+              {NAV_ITEMS.filter((item) => !item.stations && (item.href !== '/admin' || mayOpenAdmin('/admin/'))).map((item) => (
                 <li key={item.href}>
                   <Link
                     href={item.href}
@@ -284,7 +292,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               Stations
             </p>
             <ul className="grid grid-cols-2 gap-1 pt-1">
-              {STATIONS.map((st) => (
+              {scopedStations().map((st) => (
                 <li key={st.id}>
                   <Link
                     href={`/stations/${st.id}`}
@@ -321,7 +329,9 @@ export function AppShell({ children }: { children: ReactNode }) {
       </div>
 
       <main id="main" className="min-w-0 flex-1 p-3 sm:p-4 lg:p-6">
-        {children}
+        {/* Until everyone's saved changes have loaded, a screen would show the
+            unchanged data for a moment and then jump: wait for them instead. */}
+        {getStore().hydrated ? children : <LoadingState label="Loading the portal…" />}
       </main>
       <InactivityWarning />
       {SHOW_EXTRAS ? <DemoDock /> : null}

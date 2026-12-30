@@ -1,5 +1,7 @@
 'use client';
 
+import { P, may } from '@/lib/permissions';
+import { inScope, scopedStations } from '@/lib/mock/store';
 import { SHOW_EXTRAS } from '@/lib/extras';
 import { useMemo, useState } from 'react';
 import { Download } from 'lucide-react';
@@ -64,7 +66,7 @@ function exportAll(stationName: string, series: Record<string, { t: number; v: n
 
 export function TrendsPage() {
   const now = useDemoClock();
-  const [stationId, setStationId] = useState<LocationId>('belmore');
+  const [stationId, setStationId] = useState<LocationId>(() => (inScope('belmore') ? 'belmore' : (scopedStations()[0]?.id ?? 'belmore')));
   const [rangeId, setRangeId] = useState<(typeof RANGES)[number]['id']>('24h');
   const [interval, setInterval] = useState<(typeof INTERVALS)[number]['id']>('1h');
   /* One station in depth, or one measurement across every location. A view in
@@ -129,6 +131,7 @@ export function TrendsPage() {
             Time series with each parameter&apos;s alert threshold drawn against it.
           </p>
         </div>
+        {may(P.export) ? (
         <Button
           variant="outline"
           size="sm"
@@ -137,7 +140,7 @@ export function TrendsPage() {
               /* By parameter: one column per station, as the chart draws them. */
               const spec = COMPARABLE.find((c) => c.id === compareParam)!;
               const cols: Record<string, { t: number; v: number | null }[]> = {};
-              for (const s of STATIONS) {
+              for (const s of scopedStations()) {
                 for (const x of s.sensors.filter((y) => y.parameter === compareParam)) {
                   const where = x.sensorId.includes('-UP-')
                     ? ' up'
@@ -183,6 +186,7 @@ export function TrendsPage() {
         >
           <Download className="h-4 w-4" /> Export CSV
         </Button>
+        ) : null}
       </div>
 
       <div className="flex flex-wrap items-center gap-2 rounded-lg border bg-card p-3">
@@ -221,7 +225,7 @@ export function TrendsPage() {
               onChange={(e) => setStationId(e.target.value as LocationId)}
               className="h-9 rounded-md border bg-background px-2 text-sm"
             >
-              {STATIONS.map((s) => (
+              {scopedStations().map((s) => (
                 <option key={s.id} value={s.id}>
                   {stationName(s.id)}
                 </option>
